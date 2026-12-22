@@ -206,4 +206,26 @@ bool TranslatorVisitor::LDAR(Imm<2> sz, Reg Rn, Reg Rt) {
     return OrderedSharedDecodeAndOperation(*this, size, L, o0, Rn, Rt);
 }
 
+// LDAPR, LDAPRB and LDAPRH (ARMv8.3 LRCPC) are load-acquires with weaker ordering than LDAR: LDAR's ordering is one
+// that the architecture allows them.
+
+bool TranslatorVisitor::LDAPRB(Reg Rn, Reg Rt) {
+    const bool L = 1;
+    const bool o0 = 1;
+    return OrderedSharedDecodeAndOperation(*this, 0b00, L, o0, Rn, Rt);
+}
+
+bool TranslatorVisitor::LDAPRH(Reg Rn, Reg Rt) {
+    const bool L = 1;
+    const bool o0 = 1;
+    return OrderedSharedDecodeAndOperation(*this, 0b01, L, o0, Rn, Rt);
+}
+
+bool TranslatorVisitor::LDAPR(Imm<1> sz, Reg Rn, Reg Rt) {
+    const size_t size = concatenate(Imm<1>{1}, sz).ZeroExtend<size_t>();
+    const bool L = 1;
+    const bool o0 = 1;
+    return OrderedSharedDecodeAndOperation(*this, size, L, o0, Rn, Rt);
+}
+
 }  // namespace Dynarmic::A64
