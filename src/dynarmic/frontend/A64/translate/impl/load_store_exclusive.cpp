@@ -228,4 +228,27 @@ bool TranslatorVisitor::LDAPR(Imm<1> sz, Reg Rn, Reg Rt) {
     return OrderedSharedDecodeAndOperation(*this, size, L, o0, Rn, Rt);
 }
 
+// CAS, CASA, CASAL and CASL (ARMv8.1 LSE). The JIT runs one core, so the read and the write of one instruction are
+// atomic. The write happens when the compare fails too, with the value read: memory keeps its contents, and the
+// architecture treats a compare and swap as a load and a store for permissions and watchpoints either way.
+bool TranslatorVisitor::CAS(bool sz, bool L, Reg Rs, bool o0, Reg Rn, Reg Rt) {
+    const size_t datasize = sz ? 64 : 32;
+    const auto load_acctype = L ? IR::AccType::ORDERED : IR::AccType::ATOMIC;
+    const auto store_acctype = o0 ? IR::AccType::ORDERED : IR::AccType::ATOMIC;
+
+    const IR::U64 address = Rn == Reg::SP ? IR::U64{SP(64)} : IR::U64{X(64, Rn)};
+    const IR::U32U64 compare = X(datasize, Rs);
+    const IR::U32U64 new_value = X(datasize, Rt);
+    const IR::U32U64 data = Mem(address, datasize / 8, load_acctype);
+
+    // The top bit of d | -d is set when d is not zero: the mask is all ones when data equals compare, zero when not
+    const IR::U32U64 difference = ir.Eor(data, compare);
+    const IR::U32U64 not_equal = ir.LogicalShiftRight(ir.Or(difference, ir.Sub(I(datasize, 0), difference)), ir.Imm8(static_cast<u8>(datasize - 1)));
+    const IR::U32U64 equal_mask = ir.Sub(not_equal, I(datasize, 1));
+
+    Mem(address, datasize / 8, store_acctype, ir.Or(ir.And(new_value, equal_mask), ir.AndNot(data, equal_mask)));
+    X(datasize, Rs, data);
+    return true;
+}
+
 }  // namespace Dynarmic::A64

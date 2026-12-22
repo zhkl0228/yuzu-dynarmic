@@ -316,7 +316,7 @@ struct TranslatorVisitor final {
     bool LDADD(bool A, bool R, Reg Rs, Reg Rn, Reg Rt);
     bool LDCLR(bool A, bool R, Reg Rs, Reg Rn, Reg Rt);
     bool LDEOR(bool A, bool R, Reg Rs, Reg Rn, Reg Rt);
-    bool LDSET(bool A, bool R, Reg Rs, Reg Rn, Reg Rt);
+    bool LDSET(bool sz, bool A, bool R, Reg Rs, Reg Rn, Reg Rt);
     bool LDSMAX(bool A, bool R, Reg Rs, Reg Rn, Reg Rt);
     bool LDSMIN(bool A, bool R, Reg Rs, Reg Rn, Reg Rt);
     bool LDUMAX(bool A, bool R, Reg Rs, Reg Rn, Reg Rt);
