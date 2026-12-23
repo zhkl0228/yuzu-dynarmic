@@ -84,7 +84,7 @@ INST(DSB,                    "DSB",                                       "11010
 //INST(PSSBB,                  "PSSBB",                                     "11010101000000110011010010011111")
 INST(DMB,                    "DMB",                                       "11010101000000110011MMMM10111111")
 INST(ISB,                    "ISB",                                       "11010101000000110011MMMM11011111")
-//INST(SB,                     "SB",                                        "11010101000000110011000011111111")
+INST(SB,                     "SB",                                        "11010101000000110011000011111111") // ARMv8.5
 //INST(SYS,                    "SYS",                                       "1101010100001oooNNNNMMMMooottttt")
 INST(MSR_reg,                "MSR (register)",                            "110101010001poooNNNNMMMMooottttt")
 //INST(SYSL,                   "SYSL",                                      "1101010100101oooNNNNMMMMooottttt")
@@ -182,9 +182,9 @@ INST(STLLR,                  "STLLRB, STLLRH, STLLR",                     "zz001
 INST(STLR,                   "STLRB, STLRH, STLR",                        "zz00100010011111111111nnnnnttttt")
 INST(LDLAR,                  "LDLARB, LDLARH, LDLAR",                     "zz00100011011111011111nnnnnttttt")
 INST(LDAR,                   "LDARB, LDARH, LDAR",                        "zz00100011011111111111nnnnnttttt")
-//INST(CASP,                   "CASP, CASPA, CASPAL, CASPL",                "0z0010000L1sssssp11111nnnnnttttt") // ARMv8.1
-//INST(CASB,                   "CASB, CASAB, CASALB, CASLB",                "000010001L1sssssp11111nnnnnttttt") // ARMv8.1
-//INST(CASH,                   "CASH, CASAH, CASALH, CASLH",                "010010001L1sssssp11111nnnnnttttt") // ARMv8.1
+INST(CASP,                   "CASP, CASPA, CASPAL, CASPL",                "0z0010000L1sssssp11111nnnnnttttt") // ARMv8.1
+INST(CASB,                   "CASB, CASAB, CASALB, CASLB",                "000010001L1sssssp11111nnnnnttttt") // ARMv8.1
+INST(CASH,                   "CASH, CASAH, CASALH, CASLH",                "010010001L1sssssp11111nnnnnttttt") // ARMv8.1
 INST(CAS,                    "CAS, CASA, CASAL, CASL",                    "1z0010001L1sssssp11111nnnnnttttt") // ARMv8.1
 
 // Loads and stores - Load register (literal)
@@ -239,35 +239,17 @@ INST(LDTR,                   "LDTR",                                      "zz111
 INST(LDTRSW,                 "LDTRSW",                                    "10111000100iiiiiiiii10nnnnnttttt")
 
 // Loads and stores - Atomic memory options
-//INST(LDADDB,                 "LDADDB, LDADDAB, LDADDALB, LDADDLB",        "00111000AR1sssss000000nnnnnttttt")
-//INST(LDCLRB,                 "LDCLRB, LDCLRAB, LDCLRALB, LDCLRLB",        "00111000AR1sssss000100nnnnnttttt")
-//INST(LDEORB,                 "LDEORB, LDEORAB, LDEORALB, LDEORLB",        "00111000AR1sssss001000nnnnnttttt")
-//INST(LDSETB,                 "LDSETB, LDSETAB, LDSETALB, LDSETLB",        "00111000AR1sssss001100nnnnnttttt")
-//INST(LDSMAXB,                "LDSMAXB, LDSMAXAB, LDSMAXALB, LDSMAXLB",    "00111000AR1sssss010000nnnnnttttt")
-//INST(LDSMINB,                "LDSMINB, LDSMINAB, LDSMINALB, LDSMINLB",    "00111000AR1sssss010100nnnnnttttt")
-//INST(LDUMAXB,                "LDUMAXB, LDUMAXAB, LDUMAXALB, LDUMAXLB",    "00111000AR1sssss011000nnnnnttttt")
-//INST(LDUMINB,                "LDUMINB, LDUMINAB, LDUMINALB, LDUMINLB",    "00111000AR1sssss011100nnnnnttttt")
-//INST(SWPB,                   "SWPB, SWPAB, SWPALB, SWPLB",                "00111000AR1sssss100000nnnnnttttt")
+INST(LDADD,                  "LDADD{,A,AL,L}{B,H,}",                      "zz111000AR1sssss000000nnnnnttttt") // ARMv8.1
+INST(LDCLR,                  "LDCLR{,A,AL,L}{B,H,}",                      "zz111000AR1sssss000100nnnnnttttt") // ARMv8.1
+INST(LDEOR,                  "LDEOR{,A,AL,L}{B,H,}",                      "zz111000AR1sssss001000nnnnnttttt") // ARMv8.1
+INST(LDSET,                  "LDSET{,A,AL,L}{B,H,}",                      "zz111000AR1sssss001100nnnnnttttt") // ARMv8.1
+INST(LDSMAX,                 "LDSMAX{,A,AL,L}{B,H,}",                     "zz111000AR1sssss010000nnnnnttttt") // ARMv8.1
+INST(LDSMIN,                 "LDSMIN{,A,AL,L}{B,H,}",                     "zz111000AR1sssss010100nnnnnttttt") // ARMv8.1
+INST(LDUMAX,                 "LDUMAX{,A,AL,L}{B,H,}",                     "zz111000AR1sssss011000nnnnnttttt") // ARMv8.1
+INST(LDUMIN,                 "LDUMIN{,A,AL,L}{B,H,}",                     "zz111000AR1sssss011100nnnnnttttt") // ARMv8.1
+INST(SWP,                    "SWP{,A,AL,L}{B,H,}",                        "zz111000AR1sssss100000nnnnnttttt") // ARMv8.1
 INST(LDAPRB,                 "LDAPRB",                                    "0011100010111111110000nnnnnttttt") // ARMv8.3
-//INST(LDADDH,                 "LDADDH, LDADDAH, LDADDALH, LDADDLH",        "01111000AR1sssss000000nnnnnttttt")
-INST(LDCLRH,                 "LDCLRH, LDCLRAH, LDCLRALH, LDCLRLH",        "01111000AR1sssss000100nnnnnttttt") // ARMv8.1
-//INST(LDEORH,                 "LDEORH, LDEORAH, LDEORALH, LDEORLH",        "01111000AR1sssss001000nnnnnttttt")
-INST(LDSETH,                 "LDSETH, LDSETAH, LDSETALH, LDSETLH",        "01111000AR1sssss001100nnnnnttttt") // ARMv8.1
-//INST(LDSMAXH,                "LDSMAXH, LDSMAXAH, LDSMAXALH, LDSMAXLH",    "01111000AR1sssss010000nnnnnttttt")
-//INST(LDSMINH,                "LDSMINH, LDSMINAH, LDSMINALH, LDSMINLH",    "01111000AR1sssss010100nnnnnttttt")
-//INST(LDUMAXH,                "LDUMAXH, LDUMAXAH, LDUMAXALH, LDUMAXLH",    "01111000AR1sssss011000nnnnnttttt")
-//INST(LDUMINH,                "LDUMINH, LDUMINAH, LDUMINALH, LDUMINLH",    "01111000AR1sssss011100nnnnnttttt")
-//INST(SWPH,                   "SWPH, SWPAH, SWPALH, SWPLH",                "01111000AR1sssss100000nnnnnttttt")
 INST(LDAPRH,                 "LDAPRH",                                    "0111100010111111110000nnnnnttttt") // ARMv8.3
-//INST(LDADD,                  "LDADD, LDADDA, LDADDAL, LDADDL",            "1-111000AR1sssss000000nnnnnttttt")
-//INST(LDCLR,                  "LDCLR, LDCLRA, LDCLRAL, LDCLRL",            "1-111000AR1sssss000100nnnnnttttt")
-//INST(LDEOR,                  "LDEOR, LDEORA, LDEORAL, LDEORL",            "1-111000AR1sssss001000nnnnnttttt")
-INST(LDSET,                  "LDSET, LDSETA, LDSETAL, LDSETL",            "1z111000AR1sssss001100nnnnnttttt") // ARMv8.1
-//INST(LDSMAX,                 "LDSMAX, LDSMAXA, LDSMAXAL, LDSMAXL",        "1-111000AR1sssss010000nnnnnttttt")
-//INST(LDSMIN,                 "LDSMIN, LDSMINA, LDSMINAL, LDSMINL",        "1-111000AR1sssss010100nnnnnttttt")
-//INST(LDUMAX,                 "LDUMAX, LDUMAXA, LDUMAXAL, LDUMAXL",        "1-111000AR1sssss011000nnnnnttttt")
-//INST(LDUMIN,                 "LDUMIN, LDUMINA, LDUMINAL, LDUMINL",        "1-111000AR1sssss011100nnnnnttttt")
-//INST(SWP,                    "SWP, SWPA, SWPAL, SWPL",                    "1-111000AR1sssss100000nnnnnttttt")
 INST(LDAPR,                  "LDAPR",                                     "1z11100010111111110000nnnnnttttt") // ARMv8.3
 //INST(LD64B,                  "LD64B",                                     "1111100000111111110100nnnnnttttt") // v8.7
 //INST(ST64B,                  "ST64B",                                     "1111100000111111100100nnnnnttttt") // v8.7

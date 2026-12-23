@@ -228,26 +228,85 @@ bool TranslatorVisitor::LDAPR(Imm<1> sz, Reg Rn, Reg Rt) {
     return OrderedSharedDecodeAndOperation(*this, size, L, o0, Rn, Rt);
 }
 
-// CAS, CASA, CASAL and CASL (ARMv8.1 LSE). The JIT runs one core, so the read and the write of one instruction are
-// atomic. The write happens when the compare fails too, with the value read: memory keeps its contents, and the
+// The compare and swap instructions (ARMv8.1 LSE). The JIT runs one core, so the reads and the writes of one instruction
+// are atomic. The write happens when the compare fails too, with the value read: memory keeps its contents, and the
 // architecture treats a compare and swap as a load and a store for permissions and watchpoints either way.
-bool TranslatorVisitor::CAS(bool sz, bool L, Reg Rs, bool o0, Reg Rn, Reg Rt) {
-    const size_t datasize = sz ? 64 : 32;
+namespace {
+
+// All ones when the difference is zero, zero when not: the top bit of d | -d is set when d is not zero
+IR::U32U64 EqualMask(TranslatorVisitor& v, size_t bitsize, const IR::U32U64& difference) {
+    const IR::U32U64 not_equal = v.ir.LogicalShiftRight(v.ir.Or(difference, v.ir.Sub(v.I(bitsize, 0), difference)), v.ir.Imm8(static_cast<u8>(bitsize - 1)));
+    return v.ir.Sub(not_equal, v.I(bitsize, 1));
+}
+
+IR::U32U64 Select(TranslatorVisitor& v, const IR::U32U64& mask, const IR::U32U64& if_set, const IR::U32U64& if_clear) {
+    return v.ir.Or(v.ir.And(if_set, mask), v.ir.AndNot(if_clear, mask));
+}
+
+// CAS{,A,AL,L}{B,H,}: Rs gets the data, zero-extended
+bool CompareAndSwap(TranslatorVisitor& v, size_t datasize, bool L, Reg Rs, bool o0, Reg Rn, Reg Rt) {
+    const size_t regsize = datasize == 64 ? 64 : 32;
     const auto load_acctype = L ? IR::AccType::ORDERED : IR::AccType::ATOMIC;
     const auto store_acctype = o0 ? IR::AccType::ORDERED : IR::AccType::ATOMIC;
 
+    const IR::U64 address = Rn == Reg::SP ? IR::U64{v.SP(64)} : IR::U64{v.X(64, Rn)};
+    const IR::U32U64 compare = v.ZeroExtend(v.X(datasize, Rs), regsize);
+    const IR::U32U64 new_value = v.ZeroExtend(v.X(datasize, Rt), regsize);
+    const IR::U32U64 data = v.ZeroExtend(v.Mem(address, datasize / 8, load_acctype), regsize);
+
+    const IR::U32U64 stored = Select(v, EqualMask(v, regsize, v.ir.Eor(data, compare)), new_value, data);
+    v.Mem(address, datasize / 8, store_acctype, datasize == regsize ? IR::UAny{stored} : v.ir.LeastSignificant(datasize, stored));
+    v.X(regsize, Rs, data);
+    return true;
+}
+
+}  // namespace
+
+bool TranslatorVisitor::CASB(bool L, Reg Rs, bool o0, Reg Rn, Reg Rt) {
+    return CompareAndSwap(*this, 8, L, Rs, o0, Rn, Rt);
+}
+
+bool TranslatorVisitor::CASH(bool L, Reg Rs, bool o0, Reg Rn, Reg Rt) {
+    return CompareAndSwap(*this, 16, L, Rs, o0, Rn, Rt);
+}
+
+bool TranslatorVisitor::CAS(bool sz, bool L, Reg Rs, bool o0, Reg Rn, Reg Rt) {
+    return CompareAndSwap(*this, sz ? 64 : 32, L, Rs, o0, Rn, Rt);
+}
+
+// CASP{,A,AL,L}: the pair Rs, Rs+1 compares with the memory, Rs at the lower address, and gets it; Rt, Rt+1 is stored
+bool TranslatorVisitor::CASP(bool sz, bool L, Reg Rs, bool o0, Reg Rn, Reg Rt) {
+    if (static_cast<size_t>(Rs) % 2 == 1 || static_cast<size_t>(Rt) % 2 == 1) {
+        return UnallocatedEncoding();
+    }
+
+    const auto load_acctype = L ? IR::AccType::ORDERED : IR::AccType::ATOMIC;
+    const auto store_acctype = o0 ? IR::AccType::ORDERED : IR::AccType::ATOMIC;
     const IR::U64 address = Rn == Reg::SP ? IR::U64{SP(64)} : IR::U64{X(64, Rn)};
-    const IR::U32U64 compare = X(datasize, Rs);
-    const IR::U32U64 new_value = X(datasize, Rt);
-    const IR::U32U64 data = Mem(address, datasize / 8, load_acctype);
 
-    // The top bit of d | -d is set when d is not zero: the mask is all ones when data equals compare, zero when not
-    const IR::U32U64 difference = ir.Eor(data, compare);
-    const IR::U32U64 not_equal = ir.LogicalShiftRight(ir.Or(difference, ir.Sub(I(datasize, 0), difference)), ir.Imm8(static_cast<u8>(datasize - 1)));
-    const IR::U32U64 equal_mask = ir.Sub(not_equal, I(datasize, 1));
+    if (!sz) { // The two words are one doubleword in memory
+        const auto pack = [&](Reg low) {
+            return ir.Or(ir.ZeroExtendToLong(X(32, low)), ir.LogicalShiftLeft(ir.ZeroExtendToLong(X(32, low + 1)), ir.Imm8(32)));
+        };
+        const IR::U64 compare = pack(Rs);
+        const IR::U64 new_value = pack(Rt);
+        const IR::U64 data = Mem(address, 8, load_acctype);
 
-    Mem(address, datasize / 8, store_acctype, ir.Or(ir.And(new_value, equal_mask), ir.AndNot(data, equal_mask)));
-    X(datasize, Rs, data);
+        Mem(address, 8, store_acctype, Select(*this, EqualMask(*this, 64, ir.Eor(data, compare)), new_value, data));
+        X(32, Rs, ir.LeastSignificantWord(data));
+        X(32, Rs + 1, ir.LeastSignificantWord(ir.LogicalShiftRight(data, ir.Imm8(32))));
+        return true;
+    }
+
+    const IR::U64 high_address = ir.Add(address, ir.Imm64(8));
+    const IR::U64 data_low = Mem(address, 8, load_acctype);
+    const IR::U64 data_high = Mem(high_address, 8, load_acctype);
+    const IR::U32U64 equal = EqualMask(*this, 64, ir.Or(ir.Eor(data_low, X(64, Rs)), ir.Eor(data_high, X(64, Rs + 1))));
+
+    Mem(address, 8, store_acctype, Select(*this, equal, X(64, Rt), data_low));
+    Mem(high_address, 8, store_acctype, Select(*this, equal, X(64, Rt + 1), data_high));
+    X(64, Rs, data_low);
+    X(64, Rs + 1, data_high);
     return true;
 }
 

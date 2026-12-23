@@ -83,6 +83,11 @@ bool TranslatorVisitor::DSB(Imm<4> /*CRm*/) {
     return true;
 }
 
+// The speculation barrier: the JIT does not speculate
+bool TranslatorVisitor::SB() {
+    return true;
+}
+
 bool TranslatorVisitor::DMB(Imm<4> /*CRm*/) {
     ir.DataMemoryBarrier();
     return true;
