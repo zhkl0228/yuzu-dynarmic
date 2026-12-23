@@ -928,6 +928,10 @@ U128 IREmitter::SHA256MessageSchedule1(const U128& x, const U128& y, const U128&
     return Inst<U128>(Opcode::SHA256MessageSchedule1, x, y, z);
 }
 
+U64 IREmitter::ComputePAC(const U64& data, const U64& modifier, const U64& key0, const U64& key1) {
+    return Inst<U64>(Opcode::ComputePAC, data, modifier, key0, key1);
+}
+
 UAny IREmitter::VectorGetElement(size_t esize, const U128& a, size_t index) {
     ASSERT_MSG(esize * index < 128, "Invalid index");
     switch (esize) {

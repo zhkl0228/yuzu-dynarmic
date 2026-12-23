@@ -10,6 +10,7 @@
 #include "dynarmic/backend/arm64/emit_arm64.h"
 #include "dynarmic/backend/arm64/emit_context.h"
 #include "dynarmic/backend/arm64/reg_alloc.h"
+#include "dynarmic/common/crypto/pac.h"
 #include "dynarmic/ir/basic_block.h"
 #include "dynarmic/ir/microinstruction.h"
 #include "dynarmic/ir/opcodes.h"
@@ -161,6 +162,17 @@ void EmitIR<IR::Opcode::SHA256MessageSchedule1>(oaknut::CodeGenerator& code, Emi
     RegAlloc::Realize(Qa, Qb, Qc);
 
     code.SHA256SU1(Qa->S4(), Qb->S4(), Qc->S4());
+}
+
+template<>
+void EmitIR<IR::Opcode::ComputePAC>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    ctx.reg_alloc.PrepareForCall(args[0], args[1], args[2], args[3]);
+
+    code.MOV(Xscratch0, reinterpret_cast<u64>(&Common::Crypto::PAC::ComputePAC));
+    code.BLR(Xscratch0);
+
+    ctx.reg_alloc.DefineAsRegister(inst, X0);
 }
 
 }  // namespace Dynarmic::Backend::Arm64

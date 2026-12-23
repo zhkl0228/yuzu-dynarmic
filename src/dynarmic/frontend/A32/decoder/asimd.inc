@@ -17,7 +17,7 @@ INST(asimd_VCGE_reg,        "VCGE (register)",          "1111001U0Dzznnnndddd001
 INST(asimd_VSHL_reg,        "VSHL (register)",          "1111001U0Dzznnnndddd0100NQM0mmmm") // ASIMD
 INST(asimd_VQSHL_reg,       "VQSHL (register)",         "1111001U0Dzznnnndddd0100NQM1mmmm") // ASIMD
 INST(asimd_VRSHL,           "VRSHL",                    "1111001U0Dzznnnndddd0101NQM0mmmm") // ASIMD
-INST(asimd_VQRSHL,           "VQRSHL",                   "1111001U0Dzznnnndddd0101NQM1mmmm") // ASIMD
+INST(asimd_VQRSHL,          "VQRSHL",                   "1111001U0Dzznnnndddd0101NQM1mmmm") // ASIMD
 INST(asimd_VMAX,            "VMAX/VMIN (integer)",      "1111001U0Dzznnnnmmmm0110NQMommmm") // ASIMD
 INST(asimd_VABD,            "VABD",                     "1111001U0Dzznnnndddd0111NQM0mmmm") // ASIMD
 INST(asimd_VABA,            "VABA",                     "1111001U0Dzznnnndddd0111NQM1mmmm") // ASIMD
@@ -59,19 +59,19 @@ INST(v8_SHA256SU1,          "SHA256SU1",                "111100110D10nnnndddd110
 // Three registers of different lengths
 INST(asimd_VADDL,           "VADDL/VADDW",              "1111001U1Dzznnnndddd000oN0M0mmmm") // ASIMD
 INST(asimd_VSUBL,           "VSUBL/VSUBW",              "1111001U1Dzznnnndddd001oN0M0mmmm") // ASIMD
-INST(asimd_VADDHN,           "VADDHN/VRADDHN",           "1111001R1Dzznnnndddd0100N0M0mmmm") // ASIMD
+INST(asimd_VADDHN,          "VADDHN/VRADDHN",           "1111001R1Dzznnnndddd0100N0M0mmmm") // ASIMD
 INST(asimd_VABAL,           "VABAL",                    "1111001U1Dzznnnndddd0101N0M0mmmm") // ASIMD
-INST(asimd_VSUBHN,           "VSUBHN/VRSUBHN",           "1111001R1Dzznnnndddd0110N0M0mmmm") // ASIMD
+INST(asimd_VSUBHN,          "VSUBHN/VRSUBHN",           "1111001R1Dzznnnndddd0110N0M0mmmm") // ASIMD
 INST(asimd_VABDL,           "VABDL",                    "1111001U1Dzznnnndddd0111N0M0mmmm") // ASIMD
 INST(asimd_VMLAL,           "VMLAL/VMLSL",              "1111001U1Dzznnnndddd10o0N0M0mmmm") // ASIMD
-INST(asimd_VQDMLAL,          "VQDMLAL/VQDMLSL",          "111100101Dzznnnndddd10o1N0M0mmmm") // ASIMD
+INST(asimd_VQDMLAL,         "VQDMLAL/VQDMLSL",          "111100101Dzznnnndddd10o1N0M0mmmm") // ASIMD
 INST(asimd_VMULL,           "VMULL",                    "1111001U1Dzznnnndddd11P0N0M0mmmm") // ASIMD
-INST(asimd_VQDMULL,          "VQDMULL",                  "111100101Dzznnnndddd1101N0M0mmmm") // ASIMD
+INST(asimd_VQDMULL,         "VQDMULL",                  "111100101Dzznnnndddd1101N0M0mmmm") // ASIMD
 
 // Two registers and a scalar
 INST(asimd_VMLA_scalar,     "VMLA (scalar)",            "1111001Q1Dzznnnndddd0o0FN1M0mmmm") // ASIMD
 INST(asimd_VMLAL_scalar,    "VMLAL (scalar)",           "1111001U1dzznnnndddd0o10N1M0mmmm") // ASIMD
-INST(asimd_VQDMLAL_scalar,   "VQDMLAL/VQDMLSL (scalar)", "111100101Dzznnnndddd0o11N1M0mmmm") // ASIMD
+INST(asimd_VQDMLAL_scalar,  "VQDMLAL/VQDMLSL (scalar)", "111100101Dzznnnndddd0o11N1M0mmmm") // ASIMD
 INST(asimd_VMUL_scalar,     "VMUL (scalar)",            "1111001Q1Dzznnnndddd100FN1M0mmmm") // ASIMD
 INST(asimd_VMULL_scalar,    "VMULL (scalar)",           "1111001U1Dzznnnndddd1010N1M0mmmm") // ASIMD
 INST(asimd_VQDMULL_scalar,  "VQDMULL (scalar)",         "111100101Dzznnnndddd1011N1M0mmmm") // ASIMD

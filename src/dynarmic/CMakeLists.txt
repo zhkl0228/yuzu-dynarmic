@@ -10,6 +10,8 @@ add_library(dynarmic
     common/crypto/aes.h
     common/crypto/crc32.cpp
     common/crypto/crc32.h
+    common/crypto/pac.cpp
+    common/crypto/pac.h
     common/crypto/sm4.cpp
     common/crypto/sm4.h
     common/fp/fpcr.h
@@ -290,6 +292,7 @@ if ("x86_64" IN_LIST ARCHITECTURE)
         backend/x64/emit_x64_memory.cpp.inc
         backend/x64/emit_x64_memory.h
         backend/x64/emit_x64_packed.cpp
+        backend/x64/emit_x64_pac.cpp
         backend/x64/emit_x64_saturation.cpp
         backend/x64/emit_x64_sha.cpp
         backend/x64/emit_x64_sm4.cpp

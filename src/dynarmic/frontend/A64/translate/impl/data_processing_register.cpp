@@ -181,4 +181,13 @@ bool TranslatorVisitor::XPAC_1(bool, Reg) {
     return true;
 }
 
+// The top half of the PAC of Xn with the modifier Xm or SP. The generic key is zero: no register holds it, and on
+// unicorn, whose keys only EL1 could set, it is zero too.
+bool TranslatorVisitor::PACGA(Reg Rm, Reg Rn, Reg Rd) {
+    const IR::U64 modifier = Rm == Reg::SP ? IR::U64{SP(64)} : IR::U64{X(64, Rm)};
+    const IR::U64 pac = ir.ComputePAC(X(64, Rn), modifier, ir.Imm64(0), ir.Imm64(0));
+    X(64, Rd, ir.And(pac, ir.Imm64(0xFFFF'FFFF'0000'0000)));
+    return true;
+}
+
 }  // namespace Dynarmic::A64

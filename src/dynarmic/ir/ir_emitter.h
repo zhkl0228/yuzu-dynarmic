@@ -221,6 +221,8 @@ public:
     U128 SHA256MessageSchedule0(const U128& x, const U128& y);
     U128 SHA256MessageSchedule1(const U128& x, const U128& y, const U128& z);
 
+    U64 ComputePAC(const U64& data, const U64& modifier, const U64& key0, const U64& key1);
+
     UAny VectorGetElement(size_t esize, const U128& a, size_t index);
     U128 VectorSetElement(size_t esize, const U128& a, size_t index, const UAny& elem);
     U128 VectorAbs(size_t esize, const U128& a);

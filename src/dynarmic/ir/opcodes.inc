@@ -278,6 +278,9 @@ OPCODE(SHA256Hash,                                          U128,           U128
 OPCODE(SHA256MessageSchedule0,                              U128,           U128,           U128                                            )
 OPCODE(SHA256MessageSchedule1,                              U128,           U128,           U128,           U128                            )
 
+// Pointer authentication instructions
+OPCODE(ComputePAC,                                          U64,            U64,            U64,            U64,            U64             )
+
 // Vector instructions
 OPCODE(VectorGetElement8,                                   U8,             U128,           U8                                              )
 OPCODE(VectorGetElement16,                                  U16,            U128,           U8                                              )
