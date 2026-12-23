@@ -31,6 +31,8 @@ struct TranslatorVisitor final {
     TranslationOptions options;
 
     size_t current_instruction_size;
+    // The instruction translated last raised an exception: see TranslateThumb
+    bool raised_exception = false;
 
     bool ArmConditionPassed(Cond cond);
     bool ThumbConditionPassed();

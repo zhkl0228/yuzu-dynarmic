@@ -46,6 +46,7 @@ bool TranslatorVisitor::DecodeError() {
 }
 
 bool TranslatorVisitor::RaiseException(Exception exception) {
+    raised_exception = true;
     ir.UpdateUpperLocationDescriptor();
     ir.BranchWritePC(ir.Imm32(ir.current_location.PC() + static_cast<u32>(current_instruction_size)));
     ir.ExceptionRaised(exception);
