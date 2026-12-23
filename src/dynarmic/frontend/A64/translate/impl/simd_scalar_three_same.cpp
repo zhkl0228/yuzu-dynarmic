@@ -123,6 +123,28 @@ bool ScalarFPCompareRegister(TranslatorVisitor& v, bool sz, Vec Vm, Vec Vn, Vec 
     v.V_scalar(datasize, Vd, v.ir.VectorGetElement(esize, result, 0));
     return true;
 }
+// SQRSHL and UQRSHL: the shift of an element is the signed low byte of its element of operand2. A left shift saturates as
+// SQSHL and UQSHL do; a right shift rounds as SRSHL and URSHL do, and cannot saturate
+IR::U128 SaturatingRoundingShiftLeft(TranslatorVisitor& v, size_t esize, const IR::U128& operand1, const IR::U128& operand2, Signedness sign) {
+    const IR::U128 saturated = sign == Signedness::Signed ? v.ir.VectorSignedSaturatedShiftLeft(esize, operand1, operand2)
+                                                          : v.ir.VectorUnsignedSaturatedShiftLeft(esize, operand1, operand2);
+    const IR::U128 rounded = sign == Signedness::Signed ? v.ir.VectorRoundingShiftLeftSigned(esize, operand1, operand2)
+                                                        : v.ir.VectorRoundingShiftLeftUnsigned(esize, operand1, operand2);
+    const IR::U128 shift = esize == 8 ? operand2 : v.ir.VectorLogicalShiftLeft(esize, operand2, static_cast<u8>(esize - 8));
+    const IR::U128 right = v.ir.VectorArithmeticShiftRight(esize, shift, static_cast<u8>(esize - 1));
+    return v.ir.VectorOr(v.ir.VectorAnd(rounded, right), v.ir.VectorAndNot(saturated, right));
+}
+
+bool ScalarSaturatingRoundingShiftLeft(TranslatorVisitor& v, Imm<2> size, Vec Vm, Vec Vn, Vec Vd, Signedness sign) {
+    const size_t esize = 8U << size.ZeroExtend();
+
+    const IR::U128 operand1 = v.ir.ZeroExtendToQuad(v.ir.VectorGetElement(esize, v.V(128, Vn), 0));
+    const IR::U128 operand2 = v.ir.ZeroExtendToQuad(v.ir.VectorGetElement(esize, v.V(128, Vm), 0));
+
+    v.ir.SetQ(Vd, SaturatingRoundingShiftLeft(v, esize, operand1, operand2, sign));
+    return true;
+}
+
 }  // Anonymous namespace
 
 bool TranslatorVisitor::SQADD_1(Imm<2> size, Vec Vm, Vec Vn, Vec Vd) {
@@ -355,6 +377,14 @@ bool TranslatorVisitor::FCMGE_reg_2(bool sz, Vec Vm, Vec Vn, Vec Vd) {
 
 bool TranslatorVisitor::FCMGT_reg_2(bool sz, Vec Vm, Vec Vn, Vec Vd) {
     return ScalarFPCompareRegister(*this, sz, Vm, Vn, Vd, FPComparisonType::GT);
+}
+
+bool TranslatorVisitor::SQRSHL_1(Imm<2> size, Vec Vm, Vec Vn, Vec Vd) {
+    return ScalarSaturatingRoundingShiftLeft(*this, size, Vm, Vn, Vd, Signedness::Signed);
+}
+
+bool TranslatorVisitor::UQRSHL_1(Imm<2> size, Vec Vm, Vec Vn, Vec Vd) {
+    return ScalarSaturatingRoundingShiftLeft(*this, size, Vm, Vn, Vd, Signedness::Unsigned);
 }
 
 bool TranslatorVisitor::SQSHL_reg_1(Imm<2> size, Vec Vm, Vec Vn, Vec Vd) {

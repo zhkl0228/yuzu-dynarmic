@@ -90,6 +90,32 @@ bool MultiplyByElementHalfPrecision(TranslatorVisitor& v, Imm<1> L, Imm<1> M, Im
     v.V_scalar(esize, Vd, result);
     return true;
 }
+
+enum class SaturatingAccumulation {
+    Add,
+    Subtract,
+};
+
+// SQDMLAL and SQDMLSL (by element) of the lowest element: the doubled product, saturated, added to or subtracted from
+// the lowest element of Vd, twice as wide, saturated
+bool ScalarSaturatingDoublingMultiplyAccumulateLong(TranslatorVisitor& v, Imm<2> size, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd, SaturatingAccumulation accumulation) {
+    if (size == 0b00 || size == 0b11) {
+        return v.ReservedValue();
+    }
+
+    const size_t esize = 8 << size.ZeroExtend();
+    const auto [index, Vm] = Combine(size, H, L, M, Vmlo);
+
+    const IR::U128 operand1 = v.ir.ZeroExtendToQuad(v.ir.VectorGetElement(esize, v.V(128, Vn), 0));
+    const IR::U128 broadcast = v.ir.VectorBroadcastElement(esize, v.V(128, Vm), index);
+    const IR::U128 product = v.ir.VectorSignedSaturatedDoublingMultiplyLong(esize, operand1, broadcast);
+    const IR::U128 accumulator = v.ir.ZeroExtendToQuad(v.ir.VectorGetElement(2 * esize, v.V(128, Vd), 0));
+    const IR::U128 result = accumulation == SaturatingAccumulation::Add ? v.ir.VectorSignedSaturatedAdd(2 * esize, accumulator, product)
+                                                                        : v.ir.VectorSignedSaturatedSub(2 * esize, accumulator, product);
+
+    v.V(128, Vd, result);
+    return true;
+}
 }  // Anonymous namespace
 
 bool TranslatorVisitor::FMLA_elt_1(Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd) {
@@ -146,6 +172,14 @@ bool TranslatorVisitor::SQRDMULH_elt_1(Imm<2> size, Imm<1> L, Imm<1> M, Imm<4> V
 
     V(128, Vd, result);
     return true;
+}
+
+bool TranslatorVisitor::SQDMLAL_elt_1(Imm<2> size, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd) {
+    return ScalarSaturatingDoublingMultiplyAccumulateLong(*this, size, L, M, Vmlo, H, Vn, Vd, SaturatingAccumulation::Add);
+}
+
+bool TranslatorVisitor::SQDMLSL_elt_1(Imm<2> size, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd) {
+    return ScalarSaturatingDoublingMultiplyAccumulateLong(*this, size, L, M, Vmlo, H, Vn, Vd, SaturatingAccumulation::Subtract);
 }
 
 bool TranslatorVisitor::SQDMULL_elt_1(Imm<2> size, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd) {

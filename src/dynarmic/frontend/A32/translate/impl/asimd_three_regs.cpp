@@ -241,6 +241,38 @@ bool WideInstruction(TranslatorVisitor& v, bool U, bool D, size_t sz, size_t Vn,
     return true;
 }
 
+// VADDHN, VRADDHN, VSUBHN and VRSUBHN: the high halves of the sums or differences of the elements of two Q registers,
+// rounded or not, in a D register
+template<typename Callable>
+bool HighHalfNarrow(TranslatorVisitor& v, bool R, bool D, size_t sz, size_t Vn, size_t Vd, bool N, bool M, size_t Vm, Callable fn) {
+    if (sz == 0b11) {
+        return v.DecodeError();
+    }
+
+    if (mcl::bit::get_bit<0>(Vn) || mcl::bit::get_bit<0>(Vm)) {
+        return v.UndefinedInstruction();
+    }
+
+    const size_t esize = 8U << sz;
+    const size_t wide_esize = 2 * esize;
+    const auto d = ToVector(false, Vd, D);
+    const auto n = ToVector(true, Vn, N);
+    const auto m = ToVector(true, Vm, M);
+
+    IR::U128 wide = fn(wide_esize, v.ir.GetVector(n), v.ir.GetVector(m));
+    if (R) {
+        const u64 round_value = 1ULL << (esize - 1);
+        const IR::UAny round_const = wide_esize == 16 ? IR::UAny{v.ir.Imm16(static_cast<u16>(round_value))}
+                                   : wide_esize == 32 ? IR::UAny{v.ir.Imm32(static_cast<u32>(round_value))}
+                                                      : IR::UAny{v.ir.Imm64(round_value)};
+        wide = v.ir.VectorAdd(wide_esize, wide, v.ir.VectorBroadcast(wide_esize, round_const));
+    }
+    const auto result = v.ir.VectorNarrow(wide_esize, v.ir.VectorLogicalShiftRight(wide_esize, wide, static_cast<u8>(esize)));
+
+    v.ir.SetVector(d, result);
+    return true;
+}
+
 }  // Anonymous namespace
 
 // ASIMD Three registers of the same length
@@ -507,6 +539,32 @@ bool TranslatorVisitor::asimd_VRSHL(bool U, bool D, size_t sz, size_t Vn, size_t
     const auto reg_n = ir.GetVector(n);
     const auto result = U ? ir.VectorRoundingShiftLeftUnsigned(esize, reg_m, reg_n)
                           : ir.VectorRoundingShiftLeftSigned(esize, reg_m, reg_n);
+
+    ir.SetVector(d, result);
+    return true;
+}
+
+// The shift of an element is the signed low byte of its element of Vn. A left shift saturates as VQSHL does; a right
+// shift rounds as VRSHL does, and cannot saturate
+bool TranslatorVisitor::asimd_VQRSHL(bool U, bool D, size_t sz, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
+    if (Q && (mcl::bit::get_bit<0>(Vd) || mcl::bit::get_bit<0>(Vn) || mcl::bit::get_bit<0>(Vm))) {
+        return UndefinedInstruction();
+    }
+
+    const size_t esize = 8U << sz;
+    const auto d = ToVector(Q, Vd, D);
+    const auto m = ToVector(Q, Vm, M);
+    const auto n = ToVector(Q, Vn, N);
+
+    const auto reg_m = ir.GetVector(m);
+    const auto reg_n = ir.GetVector(n);
+    const auto saturated = U ? ir.VectorUnsignedSaturatedShiftLeft(esize, reg_m, reg_n)
+                             : ir.VectorSignedSaturatedShiftLeft(esize, reg_m, reg_n);
+    const auto rounded = U ? ir.VectorRoundingShiftLeftUnsigned(esize, reg_m, reg_n)
+                           : ir.VectorRoundingShiftLeftSigned(esize, reg_m, reg_n);
+    const auto shift = esize == 8 ? reg_n : ir.VectorLogicalShiftLeft(esize, reg_n, static_cast<u8>(esize - 8));
+    const auto right = ir.VectorArithmeticShiftRight(esize, shift, static_cast<u8>(esize - 1));
+    const auto result = ir.VectorOr(ir.VectorAnd(rounded, right), ir.VectorAndNot(saturated, right));
 
     ir.SetVector(d, result);
     return true;
@@ -911,6 +969,18 @@ bool TranslatorVisitor::asimd_VSUBL(bool U, bool D, size_t sz, size_t Vn, size_t
     });
 }
 
+bool TranslatorVisitor::asimd_VADDHN(bool R, bool D, size_t sz, size_t Vn, size_t Vd, bool N, bool M, size_t Vm) {
+    return HighHalfNarrow(*this, R, D, sz, Vn, Vd, N, M, Vm, [this](size_t esize, const auto& reg_n, const auto& reg_m) {
+        return ir.VectorAdd(esize, reg_n, reg_m);
+    });
+}
+
+bool TranslatorVisitor::asimd_VSUBHN(bool R, bool D, size_t sz, size_t Vn, size_t Vd, bool N, bool M, size_t Vm) {
+    return HighHalfNarrow(*this, R, D, sz, Vn, Vd, N, M, Vm, [this](size_t esize, const auto& reg_n, const auto& reg_m) {
+        return ir.VectorSub(esize, reg_n, reg_m);
+    });
+}
+
 bool TranslatorVisitor::asimd_VABAL(bool U, bool D, size_t sz, size_t Vn, size_t Vd, bool N, bool M, size_t Vm) {
     return AbsoluteDifferenceLong(*this, U, D, sz, Vn, Vd, N, M, Vm, AccumulateBehavior::Accumulate);
 }
@@ -941,6 +1011,50 @@ bool TranslatorVisitor::asimd_VMLAL(bool U, bool D, size_t sz, size_t Vn, size_t
                             : ir.VectorMultiplySignedWiden(esize, reg_n, reg_m);
     const auto result = op ? ir.VectorSub(esize * 2, reg_d, multiply)
                            : ir.VectorAdd(esize * 2, reg_d, multiply);
+
+    ir.SetVector(d, result);
+    return true;
+}
+
+// VQDMLAL and VQDMLSL: the doubled products, saturated, added to or subtracted from the elements of Qd, saturated
+bool TranslatorVisitor::asimd_VQDMLAL(bool D, size_t sz, size_t Vn, size_t Vd, bool op, bool N, bool M, size_t Vm) {
+    if (sz == 0b11) {
+        return DecodeError();
+    }
+
+    if (sz == 0b00 || mcl::bit::get_bit<0>(Vd)) {
+        return UndefinedInstruction();
+    }
+
+    const size_t esize = 8U << sz;
+    const auto d = ToVector(true, Vd, D);
+    const auto m = ToVector(false, Vm, M);
+    const auto n = ToVector(false, Vn, N);
+
+    const auto reg_d = ir.GetVector(d);
+    const auto product = ir.VectorSignedSaturatedDoublingMultiplyLong(esize, ir.GetVector(n), ir.GetVector(m));
+    const auto result = op ? ir.VectorSignedSaturatedSub(esize * 2, reg_d, product)
+                           : ir.VectorSignedSaturatedAdd(esize * 2, reg_d, product);
+
+    ir.SetVector(d, result);
+    return true;
+}
+
+bool TranslatorVisitor::asimd_VQDMULL(bool D, size_t sz, size_t Vn, size_t Vd, bool N, bool M, size_t Vm) {
+    if (sz == 0b11) {
+        return DecodeError();
+    }
+
+    if (sz == 0b00 || mcl::bit::get_bit<0>(Vd)) {
+        return UndefinedInstruction();
+    }
+
+    const size_t esize = 8U << sz;
+    const auto d = ToVector(true, Vd, D);
+    const auto m = ToVector(false, Vm, M);
+    const auto n = ToVector(false, Vn, N);
+
+    const auto result = ir.VectorSignedSaturatedDoublingMultiplyLong(esize, ir.GetVector(n), ir.GetVector(m));
 
     ir.SetVector(d, result);
     return true;

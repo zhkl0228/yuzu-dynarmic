@@ -364,6 +364,18 @@ bool SaturatingShiftLeft(TranslatorVisitor& v, bool Q, Imm<2> size, Vec Vm, Vec 
     return true;
 }
 
+// SQRSHL and UQRSHL: the shift of an element is the signed low byte of its element of operand2. A left shift saturates as
+// SQSHL and UQSHL do; a right shift rounds as SRSHL and URSHL do, and cannot saturate
+IR::U128 SaturatingRoundingShiftLeft(TranslatorVisitor& v, size_t esize, const IR::U128& operand1, const IR::U128& operand2, Signedness sign) {
+    const IR::U128 saturated = sign == Signedness::Signed ? v.ir.VectorSignedSaturatedShiftLeft(esize, operand1, operand2)
+                                                          : v.ir.VectorUnsignedSaturatedShiftLeft(esize, operand1, operand2);
+    const IR::U128 rounded = sign == Signedness::Signed ? v.ir.VectorRoundingShiftLeftSigned(esize, operand1, operand2)
+                                                        : v.ir.VectorRoundingShiftLeftUnsigned(esize, operand1, operand2);
+    const IR::U128 shift = esize == 8 ? operand2 : v.ir.VectorLogicalShiftLeft(esize, operand2, static_cast<u8>(esize - 8));
+    const IR::U128 right = v.ir.VectorArithmeticShiftRight(esize, shift, static_cast<u8>(esize - 1));
+    return v.ir.VectorOr(v.ir.VectorAnd(rounded, right), v.ir.VectorAndNot(saturated, right));
+}
+
 }  // Anonymous namespace
 
 bool TranslatorVisitor::CMGT_reg_2(bool Q, Imm<2> size, Vec Vm, Vec Vn, Vec Vd) {
@@ -823,6 +835,28 @@ bool TranslatorVisitor::CMTST_2(bool Q, Imm<2> size, Vec Vm, Vec Vn, Vec Vd) {
     const IR::U128 result = ir.VectorNot(ir.VectorEqual(esize, anded, ir.ZeroVector()));
 
     V(datasize, Vd, result);
+    return true;
+}
+
+bool TranslatorVisitor::SQRSHL_2(bool Q, Imm<2> size, Vec Vm, Vec Vn, Vec Vd) {
+    if (size == 0b11 && !Q) {
+        return ReservedValue();
+    }
+
+    const size_t esize = 8 << size.ZeroExtend();
+    const size_t datasize = Q ? 128 : 64;
+    V(datasize, Vd, SaturatingRoundingShiftLeft(*this, esize, V(datasize, Vn), V(datasize, Vm), Signedness::Signed));
+    return true;
+}
+
+bool TranslatorVisitor::UQRSHL_2(bool Q, Imm<2> size, Vec Vm, Vec Vn, Vec Vd) {
+    if (size == 0b11 && !Q) {
+        return ReservedValue();
+    }
+
+    const size_t esize = 8 << size.ZeroExtend();
+    const size_t datasize = Q ? 128 : 64;
+    V(datasize, Vd, SaturatingRoundingShiftLeft(*this, esize, V(datasize, Vn), V(datasize, Vm), Signedness::Unsigned));
     return true;
 }
 
