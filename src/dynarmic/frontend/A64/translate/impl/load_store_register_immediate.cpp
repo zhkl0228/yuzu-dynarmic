@@ -246,4 +246,22 @@ bool TranslatorVisitor::LDUR_fpsimd(Imm<2> size, Imm<1> opc_1, Imm<9> imm9, Reg 
     return LoadStoreSIMD(*this, wback, postindex, scale, offset, IR::MemOp::LOAD, Rn, Vt);
 }
 
+// LDRAA and LDRAB (ARMv8.3): a doubleword at the base plus the offset S:imm9 times 8; the base is authenticated with no
+// key enabled, so it is used as it is. With W the base gets the address after the load, as unicorn does it.
+bool TranslatorVisitor::LDRA(bool /*M*/, bool S, Imm<9> imm9, bool W, Reg Rn, Reg Rt) {
+    const s64 offset = concatenate(Imm<1>{S}, imm9).SignExtend<s64>() << 3;
+
+    const IR::U64 base = Rn == Reg::SP ? IR::U64{SP(64)} : IR::U64{X(64, Rn)};
+    const IR::U64 address = ir.Add(base, ir.Imm64(static_cast<u64>(offset)));
+    X(64, Rt, Mem(address, 8, IR::AccType::NORMAL));
+    if (W) {
+        if (Rn == Reg::SP) {
+            SP(64, address);
+        } else {
+            X(64, Rn, address);
+        }
+    }
+    return true;
+}
+
 }  // namespace Dynarmic::A64

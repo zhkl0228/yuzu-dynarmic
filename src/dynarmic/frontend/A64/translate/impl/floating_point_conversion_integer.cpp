@@ -164,6 +164,14 @@ bool TranslatorVisitor::FCVTNU_float(bool sf, Imm<2> type, Vec Vn, Reg Rd) {
     return FloaingPointConvertUnsignedInteger(*this, sf, type, Vn, Rd, FP::RoundingMode::ToNearest_TieEven);
 }
 
+// FJCVTZS (ARMv8.3): Wd gets the double rounded toward zero modulo 2^32, and NZCV is 0Z00, Z set when that is exact
+bool TranslatorVisitor::FJCVTZS(Vec Vn, Reg Rd) {
+    const IR::U64 packed = ir.FPDoubleToFixedJS(V_scalar(64, Vn));
+    X(32, Rd, ir.LeastSignificantWord(packed));
+    ir.SetNZCVRaw(ir.LogicalShiftLeft(ir.LeastSignificantWord(ir.LogicalShiftRight(packed, ir.Imm8(32))), ir.Imm8(30)));
+    return true;
+}
+
 bool TranslatorVisitor::FCVTZS_float_int(bool sf, Imm<2> type, Vec Vn, Reg Rd) {
     return FloaingPointConvertSignedInteger(*this, sf, type, Vn, Rd, FP::RoundingMode::TowardsZero);
 }

@@ -55,6 +55,26 @@ bool TranslatorVisitor::BR(Reg Rn) {
     return false;
 }
 
+// The pointer authentication branches (ARMv8.3) authenticate nothing, as when no key is enabled: they branch as BR, BLR
+// and RET do. The forms with a zero modifier (Z clear) take no Rm.
+bool TranslatorVisitor::BRA(bool Z, bool /*M*/, Reg Rn, Reg Rm) {
+    if (!Z && Rm != Reg::R31) {
+        return UnallocatedEncoding();
+    }
+    return BR(Rn);
+}
+
+bool TranslatorVisitor::BLRA(bool Z, bool /*M*/, Reg Rn, Reg Rm) {
+    if (!Z && Rm != Reg::R31) {
+        return UnallocatedEncoding();
+    }
+    return BLR(Rn);
+}
+
+bool TranslatorVisitor::RETA(bool /*M*/) {
+    return RET(Reg::R30);
+}
+
 bool TranslatorVisitor::RET(Reg Rn) {
     const auto target = X(64, Rn);
 

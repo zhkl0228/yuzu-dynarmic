@@ -136,4 +136,49 @@ bool TranslatorVisitor::SDIV(bool sf, Reg Rm, Reg Rn, Reg Rd) {
     return true;
 }
 
+// The pointer authentication instructions (ARMv8.3) leave the registers as they are, as when no key is enabled and as
+// unicorn has them; that includes XPAC. The forms with a zero modifier (Z set) take no Rn.
+static bool PointerAuthentication(TranslatorVisitor& v, bool Z, Reg Rn) {
+    if (Z && Rn != Reg::R31) {
+        return v.UnallocatedEncoding();
+    }
+    return true;
+}
+
+bool TranslatorVisitor::PACIA_1(bool Z, Reg Rn, Reg) {
+    return PointerAuthentication(*this, Z, Rn);
+}
+
+bool TranslatorVisitor::PACIB_1(bool Z, Reg Rn, Reg) {
+    return PointerAuthentication(*this, Z, Rn);
+}
+
+bool TranslatorVisitor::AUTIA_1(bool Z, Reg Rn, Reg) {
+    return PointerAuthentication(*this, Z, Rn);
+}
+
+bool TranslatorVisitor::AUTIB_1(bool Z, Reg Rn, Reg) {
+    return PointerAuthentication(*this, Z, Rn);
+}
+
+bool TranslatorVisitor::PACDA(bool Z, Reg Rn, Reg) {
+    return PointerAuthentication(*this, Z, Rn);
+}
+
+bool TranslatorVisitor::PACDB(bool Z, Reg Rn, Reg) {
+    return PointerAuthentication(*this, Z, Rn);
+}
+
+bool TranslatorVisitor::AUTDA(bool Z, Reg Rn, Reg) {
+    return PointerAuthentication(*this, Z, Rn);
+}
+
+bool TranslatorVisitor::AUTDB(bool Z, Reg Rn, Reg) {
+    return PointerAuthentication(*this, Z, Rn);
+}
+
+bool TranslatorVisitor::XPAC_1(bool, Reg) {
+    return true;
+}
+
 }  // namespace Dynarmic::A64

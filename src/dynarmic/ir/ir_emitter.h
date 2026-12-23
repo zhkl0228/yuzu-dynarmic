@@ -355,6 +355,7 @@ public:
     U16 FPToFixedS16(const U16U32U64& a, size_t fbits, FP::RoundingMode rounding);
     U32 FPToFixedS32(const U16U32U64& a, size_t fbits, FP::RoundingMode rounding);
     U64 FPToFixedS64(const U16U32U64& a, size_t fbits, FP::RoundingMode rounding);
+    U64 FPDoubleToFixedJS(const U64& a);
     U16 FPToFixedU16(const U16U32U64& a, size_t fbits, FP::RoundingMode rounding);
     U32 FPToFixedU32(const U16U32U64& a, size_t fbits, FP::RoundingMode rounding);
     U64 FPToFixedU64(const U16U32U64& a, size_t fbits, FP::RoundingMode rounding);

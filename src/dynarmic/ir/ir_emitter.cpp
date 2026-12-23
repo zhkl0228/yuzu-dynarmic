@@ -2418,6 +2418,10 @@ U64 IREmitter::FPToFixedS64(const U16U32U64& a, size_t fbits, FP::RoundingMode r
     }
 }
 
+U64 IREmitter::FPDoubleToFixedJS(const U64& a) {
+    return Inst<U64>(Opcode::FPDoubleToFixedJS, a);
+}
+
 U16 IREmitter::FPToFixedU16(const U16U32U64& a, size_t fbits, FP::RoundingMode rounding) {
     ASSERT(fbits <= 16);
 

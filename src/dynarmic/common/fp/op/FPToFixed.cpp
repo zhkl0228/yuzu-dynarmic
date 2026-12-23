@@ -98,6 +98,51 @@ u64 FPToFixed(size_t ibits, FPT op, size_t fbits, bool unsigned_, FPCR fpcr, Rou
     return int_result & mcl::bit::ones<u64>(ibits);
 }
 
+// FPToFixedJS of the ARM pseudocode: the integer part modulo 2^32. Z is set when the conversion is exact and in the
+// range of a 32-bit signed integer, unless the value is -0.0 or a denormal flushed to zero; NaN and infinity give 0.
+u64 FPToFixedJS(u64 op, FPCR fpcr, FPSR& fpsr) {
+    const auto [type, sign, value] = FPUnpack<u64>(op, fpcr, fpsr);
+
+    if (type == FPType::SNaN || type == FPType::QNaN) {
+        FPProcessException(FPExc::InvalidOp, fpcr, fpsr);
+        return 0;
+    }
+    if (type == FPType::Infinity) {
+        FPProcessException(FPExc::InvalidOp, fpcr, fpsr);
+        return 0;
+    }
+
+    // The magnitude is mantissa * 2^shift
+    const int shift = value.exponent - static_cast<int>(normalized_point_position);
+    bool in_range;
+    bool inexact;
+    u32 low_word;
+    if (shift >= 0) { // At least 2^62
+        in_range = false;
+        inexact = false;
+        low_word = shift >= 32 ? 0 : static_cast<u32>(value.mantissa << shift);
+    } else {
+        const int right = -shift;
+        const u64 magnitude = right >= 64 ? 0 : value.mantissa >> right;
+        inexact = right >= 64 ? value.mantissa != 0 : (value.mantissa & mcl::bit::ones<u64>(static_cast<size_t>(right))) != 0;
+        in_range = magnitude <= (sign ? 0x80000000ULL : 0x7FFFFFFFULL);
+        low_word = static_cast<u32>(magnitude);
+    }
+    const u32 result = sign ? static_cast<u32>(0 - low_word) : low_word;
+
+    bool z = true;
+    if (!in_range) {
+        FPProcessException(FPExc::InvalidOp, fpcr, fpsr);
+        z = false;
+    } else if (inexact) {
+        FPProcessException(FPExc::Inexact, fpcr, fpsr);
+        z = false;
+    } else if (type == FPType::Zero && (sign || mcl::bit::get_bits<0, 51>(op) != 0)) {
+        z = false;
+    }
+    return (z ? (u64{1} << 32) : 0) | result;
+}
+
 template u64 FPToFixed<u16>(size_t ibits, u16 op, size_t fbits, bool unsigned_, FPCR fpcr, RoundingMode rounding, FPSR& fpsr);
 template u64 FPToFixed<u32>(size_t ibits, u32 op, size_t fbits, bool unsigned_, FPCR fpcr, RoundingMode rounding, FPSR& fpsr);
 template u64 FPToFixed<u64>(size_t ibits, u64 op, size_t fbits, bool unsigned_, FPCR fpcr, RoundingMode rounding, FPSR& fpsr);

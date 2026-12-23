@@ -12,6 +12,8 @@
 #include "dynarmic/backend/arm64/fpsr_manager.h"
 #include "dynarmic/backend/arm64/reg_alloc.h"
 #include "dynarmic/common/fp/fpcr.h"
+#include "dynarmic/common/fp/fpsr.h"
+#include "dynarmic/common/fp/op/FPToFixed.h"
 #include "dynarmic/ir/basic_block.h"
 #include "dynarmic/ir/microinstruction.h"
 #include "dynarmic/ir/opcodes.h"
@@ -618,6 +620,20 @@ void EmitIR<IR::Opcode::FPDoubleToFixedS16>(oaknut::CodeGenerator& code, EmitCon
 template<>
 void EmitIR<IR::Opcode::FPDoubleToFixedS32>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
     EmitToFixed<64, 32, true>(code, ctx, inst);
+}
+
+// By the C++ conversion, which adds its exceptions to the FPSR of the state: the call spills the host FPSR there first
+template<>
+void EmitIR<IR::Opcode::FPDoubleToFixedJS>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    ctx.reg_alloc.PrepareForCall(args[0]);
+
+    code.MOV(W1, ctx.FPCR().Value());
+    code.ADD(X2, Xstate, ctx.conf.state_fpsr_offset);
+    code.MOV(Xscratch0, reinterpret_cast<u64>(static_cast<u64 (*)(u64, FP::FPCR, FP::FPSR&)>(&FP::FPToFixedJS)));
+    code.BLR(Xscratch0);
+
+    ctx.reg_alloc.DefineAsRegister(inst, X0);
 }
 
 template<>

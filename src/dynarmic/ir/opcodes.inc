@@ -619,6 +619,7 @@ OPCODE(FPDoubleToSingle,                                    U32,            U64,
 OPCODE(FPDoubleToFixedS16,                                  U16,            U64,            U8,             U8                              )
 OPCODE(FPDoubleToFixedS32,                                  U32,            U64,            U8,             U8                              )
 OPCODE(FPDoubleToFixedS64,                                  U64,            U64,            U8,             U8                              )
+OPCODE(FPDoubleToFixedJS,                                   U64,            U64                                                             )
 OPCODE(FPDoubleToFixedU16,                                  U16,            U64,            U8,             U8                              )
 OPCODE(FPDoubleToFixedU32,                                  U32,            U64,            U8,             U8                              )
 OPCODE(FPDoubleToFixedU64,                                  U64,            U64,            U8,             U8                              )
