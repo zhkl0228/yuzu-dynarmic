@@ -556,7 +556,7 @@ bool Inst::MayHaveSideEffects() const {
         || WritesToFPCR()
         || WritesToFPSR()
         || AltersExclusiveState()
-        || IsMemoryWrite()
+        || IsMemoryReadOrWrite() // A read whose value nothing uses may fault, and the memory callbacks see it
         || IsCoprocessorInstruction();
 }
 

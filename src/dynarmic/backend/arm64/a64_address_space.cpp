@@ -413,6 +413,10 @@ void A64AddressSpace::EmitPrelude() {
         if (conf.page_table) {
             code.MOV(Xpagetable, mcl::bit_cast<u64>(conf.page_table));
         }
+        if (conf.separate_page_table_for_writes) {
+            ASSERT(!conf.fastmem_pointer);
+            code.MOV(Xwritepagetable, mcl::bit_cast<u64>(conf.page_table + (size_t(1) << (conf.page_table_address_space_bits - 12))));
+        }
         if (conf.fastmem_pointer) {
             code.MOV(Xfastmem, *conf.fastmem_pointer);
         }
@@ -450,6 +454,10 @@ void A64AddressSpace::EmitPrelude() {
         code.MOV(Xhalt, X2);
         if (conf.page_table) {
             code.MOV(Xpagetable, mcl::bit_cast<u64>(conf.page_table));
+        }
+        if (conf.separate_page_table_for_writes) {
+            ASSERT(!conf.fastmem_pointer);
+            code.MOV(Xwritepagetable, mcl::bit_cast<u64>(conf.page_table + (size_t(1) << (conf.page_table_address_space_bits - 12))));
         }
         if (conf.fastmem_pointer) {
             code.MOV(Xfastmem, *conf.fastmem_pointer);
@@ -561,6 +569,7 @@ EmitConfig A64AddressSpace::GetEmitConfig() {
         .precise_memory_callbacks = conf.precise_memory_callbacks,
 
         .page_table_pointer = mcl::bit_cast<u64>(conf.page_table),
+        .separate_page_table_for_writes = conf.separate_page_table_for_writes,
         .page_table_address_space_bits = conf.page_table_address_space_bits,
         .page_table_pointer_mask_bits = conf.page_table_pointer_mask_bits,
         .silently_mirror_page_table = conf.silently_mirror_page_table,

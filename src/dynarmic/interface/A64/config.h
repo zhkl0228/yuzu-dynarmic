@@ -204,6 +204,10 @@ struct UserConfig {
     /// If an entry in page_table is null, the relevant memory callback will be called.
     /// If page_table is nullptr, all memory accesses hit the memory callbacks.
     void** page_table = nullptr;
+    /// Determines if page_table is followed by a second table of the same size, which the writes
+    /// go by, the reads going by the first. An entry can then be null for the writes alone, as
+    /// for read-only memory, or for the reads alone. Takes no fastmem_pointer.
+    bool separate_page_table_for_writes = false;
     /// Declares how many valid address bits are there in virtual addresses.
     /// Determines the size of page_table. Valid values are between 12 and 64 inclusive.
     /// This is only used if page_table is not nullptr.

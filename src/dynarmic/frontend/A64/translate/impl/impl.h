@@ -292,6 +292,9 @@ struct TranslatorVisitor final {
     bool LDTR(Imm<2> size, Imm<9> imm9, Reg Rn, Reg Rt);
     bool LDTRSW(Imm<9> imm9, Reg Rn, Reg Rt);
 
+    // Loads and stores - Load-acquire/Store-release register (unscaled immediate)
+    bool STLUR_LDAPUR(Imm<2> size, Imm<2> opc, Imm<9> imm9, Reg Rn, Reg Rt);
+
     // Loads and stores - Atomic memory options
     bool LDADD(Imm<2> size, bool A, bool R, Reg Rs, Reg Rn, Reg Rt);
     bool LDCLR(Imm<2> size, bool A, bool R, Reg Rs, Reg Rn, Reg Rt);

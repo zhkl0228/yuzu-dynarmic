@@ -156,6 +156,10 @@ struct UserConfig {
     static constexpr std::size_t PAGE_BITS = 12;
     static constexpr std::size_t NUM_PAGE_TABLE_ENTRIES = 1 << (32 - PAGE_BITS);
     std::array<std::uint8_t*, NUM_PAGE_TABLE_ENTRIES>* page_table = nullptr;
+    /// Determines if page_table is followed by a second table of the same size, which the writes
+    /// go by, the reads going by the first. An entry can then be null for the writes alone, as
+    /// for read-only memory, or for the reads alone. Takes no fastmem_pointer.
+    bool separate_page_table_for_writes = false;
     /// Determines if the pointer in the page_table shall be offseted locally or globally.
     /// 'false' will access page_table[addr >> bits][addr & mask]
     /// 'true'  will access page_table[addr >> bits][addr]

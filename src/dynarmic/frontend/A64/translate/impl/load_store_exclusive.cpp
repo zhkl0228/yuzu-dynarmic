@@ -228,6 +228,29 @@ bool TranslatorVisitor::LDAPR(Imm<1> sz, Reg Rn, Reg Rt) {
     return OrderedSharedDecodeAndOperation(*this, size, L, o0, Rn, Rt);
 }
 
+// STLUR{B,H,}, LDAPUR{B,H,} and LDAPURS{B,H,W} (ARMv8.4 LRCPC2): STLR and LDAPR with an offset, the loads sign-extending
+// to 64 bits (opc 0b10) or to 32 (opc 0b11) as well
+bool TranslatorVisitor::STLUR_LDAPUR(Imm<2> size, Imm<2> opc, Imm<9> imm9, Reg Rn, Reg Rt) {
+    const size_t datasize = 8 << size.ZeroExtend();
+    const auto acctype = IR::AccType::ORDERED;
+    const bool is_signed = opc.Bit<1>();
+    const size_t regsize = is_signed ? (opc.Bit<0>() ? 32 : 64) : (datasize == 64 ? 64 : 32);
+    if (is_signed && datasize >= regsize) {
+        return UnallocatedEncoding();
+    }
+
+    const IR::U64 base = Rn == Reg::SP ? IR::U64{SP(64)} : IR::U64{X(64, Rn)};
+    const IR::U64 address = ir.Add(base, ir.Imm64(imm9.SignExtend<u64>()));
+
+    if (opc == 0b00) {
+        Mem(address, datasize / 8, acctype, X(datasize, Rt));
+        return true;
+    }
+    const IR::UAny data = Mem(address, datasize / 8, acctype);
+    X(regsize, Rt, is_signed ? SignExtend(data, regsize) : ZeroExtend(data, regsize));
+    return true;
+}
+
 // The compare and swap instructions (ARMv8.1 LSE). The JIT runs one core, so the reads and the writes of one instruction
 // are atomic. The write happens when the compare fails too, with the value read: memory keeps its contents, and the
 // architecture treats a compare and swap as a load and a store for permissions and watchpoints either way.

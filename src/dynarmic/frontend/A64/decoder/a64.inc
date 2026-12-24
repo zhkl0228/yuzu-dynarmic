@@ -238,6 +238,9 @@ INST(STTR,                   "STTR",                                      "zz111
 INST(LDTR,                   "LDTR",                                      "zz111000010iiiiiiiii10nnnnnttttt")
 INST(LDTRSW,                 "LDTRSW",                                    "10111000100iiiiiiiii10nnnnnttttt")
 
+// Loads and stores - Load-acquire/Store-release register (unscaled immediate)
+INST(STLUR_LDAPUR,           "STLURx/LDAPURx",                            "zz011001oo0iiiiiiiii00nnnnnttttt") // ARMv8.4
+
 // Loads and stores - Atomic memory options
 INST(LDADD,                  "LDADD{,A,AL,L}{B,H,}",                      "zz111000AR1sssss000000nnnnnttttt") // ARMv8.1
 INST(LDCLR,                  "LDCLR{,A,AL,L}{B,H,}",                      "zz111000AR1sssss000100nnnnnttttt") // ARMv8.1

@@ -6,8 +6,9 @@
 #pragma once
 
 #include <set>
+#include <tuple>
 
-#include <boost/icl/interval_map.hpp>
+#include <boost/icl/discrete_interval.hpp>
 #include <boost/icl/interval_set.hpp>
 #include <tsl/robin_set.h>
 
@@ -23,7 +24,13 @@ public:
     tsl::robin_set<IR::LocationDescriptor> InvalidateRanges(const boost::icl::interval_set<ProgramCounterType>& ranges);
 
 private:
-    boost::icl::interval_map<ProgramCounterType, std::set<IR::LocationDescriptor>> block_ranges;
+    // The first address, the location and the last address of each block, by first address. Not an
+    // icl::interval_map: it looks up intervals that overlap several keys of a std::map, which gives
+    // all of them with libstdc++, but only one with libc++, so that adding a range loses others and
+    // an invalidation misses blocks.
+    std::set<std::tuple<ProgramCounterType, IR::LocationDescriptor, ProgramCounterType>> block_ranges;
+    // The most the last address of a block has been after its first
+    ProgramCounterType max_extent = 0;
 };
 
 }  // namespace Dynarmic::Backend
