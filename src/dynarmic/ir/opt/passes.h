@@ -30,13 +30,20 @@ struct PolyfillOptions {
 struct A32GetSetEliminationOptions {
     bool convert_nzc_to_nz = false;
     bool convert_nz_to_nzc = false;
+    /// Keeps every register and flag write before a memory access, for the memory callbacks to see.
+    bool keep_sets_before_memory_access = false;
+};
+
+struct A64GetSetEliminationOptions {
+    /// Keeps every register and flag write before a memory access, for the memory callbacks to see.
+    bool keep_sets_before_memory_access = false;
 };
 
 void PolyfillPass(IR::Block& block, const PolyfillOptions& opt);
 void A32ConstantMemoryReads(IR::Block& block, A32::UserCallbacks* cb);
 void A32GetSetElimination(IR::Block& block, A32GetSetEliminationOptions opt);
 void A64CallbackConfigPass(IR::Block& block, const A64::UserConfig& conf);
-void A64GetSetElimination(IR::Block& block);
+void A64GetSetElimination(IR::Block& block, A64GetSetEliminationOptions opt);
 void A64MergeInterpretBlocksPass(IR::Block& block, A64::UserCallbacks* cb);
 void ConstantPropagation(IR::Block& block);
 void DeadCodeElimination(IR::Block& block);

@@ -59,6 +59,7 @@ void AxxEmitX64::EmitMemoryRead(AxxEmitContext& ctx, IR::Inst* inst) {
 
     if (!conf.page_table && !fastmem_marker) {
         // Neither fastmem nor page table: Use callbacks
+        EmitStoreAccessPC(inst);
         if constexpr (bitsize == 128) {
             ctx.reg_alloc.HostCall(nullptr, {}, args[1]);
             if (ordered) {
@@ -102,6 +103,7 @@ void AxxEmitX64::EmitMemoryRead(AxxEmitContext& ctx, IR::Inst* inst) {
 
         ctx.deferred_emits.emplace_back([=, this, &ctx] {
             code.L(*abort);
+            EmitStoreAccessPC(inst);
             code.call(wrapped_fn);
 
             fastmem_patch_info.emplace(
@@ -124,6 +126,7 @@ void AxxEmitX64::EmitMemoryRead(AxxEmitContext& ctx, IR::Inst* inst) {
 
         ctx.deferred_emits.emplace_back([=, this, &ctx] {
             code.L(*abort);
+            EmitStoreAccessPC(inst);
             code.call(wrapped_fn);
             EmitCheckMemoryAbort(ctx, inst, end.get());
             code.jmp(*end, code.T_NEAR);
@@ -146,6 +149,7 @@ void AxxEmitX64::EmitMemoryWrite(AxxEmitContext& ctx, IR::Inst* inst) {
 
     if (!conf.page_table && !fastmem_marker) {
         // Neither fastmem nor page table: Use callbacks
+        EmitStoreAccessPC(inst);
         if constexpr (bitsize == 128) {
             ctx.reg_alloc.Use(args[1], ABI_PARAM2);
             ctx.reg_alloc.Use(args[2], HostLoc::XMM1);
@@ -189,6 +193,7 @@ void AxxEmitX64::EmitMemoryWrite(AxxEmitContext& ctx, IR::Inst* inst) {
 
         ctx.deferred_emits.emplace_back([=, this, &ctx] {
             code.L(*abort);
+            EmitStoreAccessPC(inst);
             code.call(wrapped_fn);
 
             fastmem_patch_info.emplace(
@@ -211,6 +216,7 @@ void AxxEmitX64::EmitMemoryWrite(AxxEmitContext& ctx, IR::Inst* inst) {
 
         ctx.deferred_emits.emplace_back([=, this, &ctx] {
             code.L(*abort);
+            EmitStoreAccessPC(inst);
             code.call(wrapped_fn);
             EmitCheckMemoryAbort(ctx, inst, end.get());
             code.jmp(*end, code.T_NEAR);
@@ -223,6 +229,7 @@ template<std::size_t bitsize, auto callback>
 void AxxEmitX64::EmitExclusiveReadMemory(AxxEmitContext& ctx, IR::Inst* inst) {
     ASSERT(conf.global_monitor != nullptr);
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    EmitStoreAccessPC(inst);
     const bool ordered = IsOrdered(args[2].GetImmediateAccType());
 
     if constexpr (bitsize != 128) {
@@ -274,6 +281,7 @@ template<std::size_t bitsize, auto callback>
 void AxxEmitX64::EmitExclusiveWriteMemory(AxxEmitContext& ctx, IR::Inst* inst) {
     ASSERT(conf.global_monitor != nullptr);
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    EmitStoreAccessPC(inst);
     const bool ordered = IsOrdered(args[3].GetImmediateAccType());
 
     if constexpr (bitsize != 128) {
@@ -385,11 +393,13 @@ void AxxEmitX64::EmitExclusiveReadMemoryInline(AxxEmitContext& ctx, IR::Inst* in
         if (require_abort_handling) {
             ctx.deferred_emits.emplace_back([=, this] {
                 code.L(*abort);
+                EmitStoreAccessPC(inst);
                 code.call(wrapped_fn);
                 code.jmp(*end, code.T_NEAR);
             });
         }
     } else {
+        EmitStoreAccessPC(inst);
         code.call(wrapped_fn);
     }
 
@@ -507,6 +517,7 @@ void AxxEmitX64::EmitExclusiveWriteMemoryInline(AxxEmitContext& ctx, IR::Inst* i
 
         ctx.deferred_emits.emplace_back([=, this] {
             code.L(*abort);
+            EmitStoreAccessPC(inst);
             code.call(wrapped_fn);
 
             fastmem_patch_info.emplace(
@@ -524,6 +535,7 @@ void AxxEmitX64::EmitExclusiveWriteMemoryInline(AxxEmitContext& ctx, IR::Inst* i
             code.jmp(*end, code.T_NEAR);
         });
     } else {
+        EmitStoreAccessPC(inst);
         code.call(wrapped_fn);
         code.cmp(al, 0);
         code.setz(status.cvt8());

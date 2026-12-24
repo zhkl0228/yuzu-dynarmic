@@ -66,6 +66,18 @@ struct Jit::Impl final {
         HaltExecution(HaltReason::CacheInvalidation);
     }
 
+    void SetEndBlockAfterMemoryAccess(bool value) {
+        conf.end_block_after_memory_access = value;
+        current_address_space.SetEndBlockAfterMemoryAccess(value);
+        ClearCache();
+    }
+
+    void SetKeepSetsBeforeMemoryAccess(bool value) {
+        conf.keep_sets_before_memory_access = value;
+        current_address_space.SetKeepSetsBeforeMemoryAccess(value);
+        ClearCache();
+    }
+
     void InvalidateCacheRange(std::uint64_t start_address, std::size_t length) {
         std::unique_lock lock{invalidation_mutex};
         invalid_cache_ranges.add(boost::icl::discrete_interval<u64>::closed(start_address, start_address + length - 1));
@@ -209,6 +221,14 @@ HaltReason Jit::Step() {
 
 void Jit::ClearCache() {
     impl->ClearCache();
+}
+
+void Jit::SetEndBlockAfterMemoryAccess(bool value) {
+    impl->SetEndBlockAfterMemoryAccess(value);
+}
+
+void Jit::SetKeepSetsBeforeMemoryAccess(bool value) {
+    impl->SetKeepSetsBeforeMemoryAccess(value);
 }
 
 void Jit::InvalidateCacheRange(std::uint64_t start_address, std::size_t length) {

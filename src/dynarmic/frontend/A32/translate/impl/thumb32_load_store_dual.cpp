@@ -54,16 +54,9 @@ static bool LoadDualImmediate(TranslatorVisitor& v, bool P, bool U, bool W, Reg 
                                      : v.ir.Sub(reg_n, v.ir.Imm32(imm));
     const IR::U32 address = P ? offset_address : reg_n;
 
-    // NOTE: If alignment is exactly off by 4, each word is an atomic access.
-    const IR::U64 data = v.ir.ReadMemory64(address, IR::AccType::ATOMIC);
-
-    if (v.ir.current_location.EFlag()) {
-        v.ir.SetRegister(t, v.ir.MostSignificantWord(data).result);
-        v.ir.SetRegister(t2, v.ir.LeastSignificantWord(data));
-    } else {
-        v.ir.SetRegister(t, v.ir.LeastSignificantWord(data));
-        v.ir.SetRegister(t2, v.ir.MostSignificantWord(data).result);
-    }
+    // A word at a time, as unicorn loads them: a fault at the second leaves Rt loaded
+    v.ir.SetRegister(t, v.ir.ReadMemory32(address, IR::AccType::ATOMIC));
+    v.ir.SetRegister(t2, v.ir.ReadMemory32(v.ir.Add(address, v.ir.Imm32(4)), IR::AccType::ATOMIC));
 
     if (W) {
         v.ir.SetRegister(n, offset_address);
@@ -83,16 +76,9 @@ static bool LoadDualLiteral(TranslatorVisitor& v, bool U, bool W, Reg t, Reg t2,
     const auto address = U ? v.ir.Add(v.ir.Imm32(v.ir.AlignPC(4)), v.ir.Imm32(imm))
                            : v.ir.Sub(v.ir.Imm32(v.ir.AlignPC(4)), v.ir.Imm32(imm));
 
-    // NOTE: If alignment is exactly off by 4, each word is an atomic access.
-    const IR::U64 data = v.ir.ReadMemory64(address, IR::AccType::ATOMIC);
-
-    if (v.ir.current_location.EFlag()) {
-        v.ir.SetRegister(t, v.ir.MostSignificantWord(data).result);
-        v.ir.SetRegister(t2, v.ir.LeastSignificantWord(data));
-    } else {
-        v.ir.SetRegister(t, v.ir.LeastSignificantWord(data));
-        v.ir.SetRegister(t2, v.ir.MostSignificantWord(data).result);
-    }
+    // A word at a time, as unicorn loads them: a fault at the second leaves Rt loaded
+    v.ir.SetRegister(t, v.ir.ReadMemory32(address, IR::AccType::ATOMIC));
+    v.ir.SetRegister(t2, v.ir.ReadMemory32(v.ir.Add(address, v.ir.Imm32(4)), IR::AccType::ATOMIC));
 
     return true;
 }
@@ -114,11 +100,9 @@ static bool StoreDual(TranslatorVisitor& v, bool P, bool U, bool W, Reg n, Reg t
                                      : v.ir.Sub(reg_n, v.ir.Imm32(imm));
     const IR::U32 address = P ? offset_address : reg_n;
 
-    const IR::U64 data = v.ir.current_location.EFlag() ? v.ir.Pack2x32To1x64(reg_t2, reg_t)
-                                                       : v.ir.Pack2x32To1x64(reg_t, reg_t2);
-
-    // NOTE: If alignment is exactly off by 4, each word is an atomic access.
-    v.ir.WriteMemory64(address, data, IR::AccType::ATOMIC);
+    // A word at a time, as unicorn stores them
+    v.ir.WriteMemory32(address, reg_t, IR::AccType::ATOMIC);
+    v.ir.WriteMemory32(v.ir.Add(address, v.ir.Imm32(4)), reg_t2, IR::AccType::ATOMIC);
 
     if (W) {
         v.ir.SetRegister(n, offset_address);

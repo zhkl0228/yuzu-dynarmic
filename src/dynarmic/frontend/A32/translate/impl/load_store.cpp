@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: 0BSD
  */
 
+#include <optional>
+#include <utility>
+
 #include <mcl/bit/bit_count.hpp>
 #include <mcl/bit/bit_field.hpp>
 
@@ -50,7 +53,9 @@ bool TranslatorVisitor::arm_STRT() {
     return UndefinedInstruction();
 }
 
-static IR::U32 GetAddress(A32::IREmitter& ir, bool P, bool U, bool W, Reg n, IR::U32 offset) {
+// The address of an access, and the writeback of the base, which WriteBack sets after the access: as in the pseudocode of
+// the architecture, and in unicorn, an access that faults leaves the base as it was
+static std::pair<IR::U32, std::optional<IR::U32>> GetAddress(A32::IREmitter& ir, bool P, bool U, bool W, Reg n, IR::U32 offset) {
     const bool index = P;
     const bool add = U;
     const bool wback = !P || W;
@@ -59,10 +64,15 @@ static IR::U32 GetAddress(A32::IREmitter& ir, bool P, bool U, bool W, Reg n, IR:
     const IR::U32 address = index ? offset_addr : ir.GetRegister(n);
 
     if (wback) {
-        ir.SetRegister(n, offset_addr);
+        return {address, offset_addr};
     }
+    return {address, std::nullopt};
+}
 
-    return address;
+static void WriteBack(A32::IREmitter& ir, Reg n, const std::optional<IR::U32>& writeback) {
+    if (writeback) {
+        ir.SetRegister(n, *writeback);
+    }
 }
 
 // LDR <Rt>, [PC, #+/-<imm>]
@@ -104,8 +114,9 @@ bool TranslatorVisitor::arm_LDR_imm(Cond cond, bool P, bool U, bool W, Reg n, Re
 
     const u32 imm32 = imm12.ZeroExtend();
     const auto offset = ir.Imm32(imm32);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     const auto data = ir.ReadMemory32(address, IR::AccType::NORMAL);
+    WriteBack(ir, n, writeback);
 
     if (t == Reg::PC) {
         ir.LoadWritePC(data);
@@ -140,8 +151,9 @@ bool TranslatorVisitor::arm_LDR_reg(Cond cond, bool P, bool U, bool W, Reg n, Re
     }
 
     const auto offset = EmitImmShift(ir.GetRegister(m), shift, imm5, ir.GetCFlag()).result;
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     const auto data = ir.ReadMemory32(address, IR::AccType::NORMAL);
+    WriteBack(ir, n, writeback);
 
     if (t == Reg::PC) {
         ir.LoadWritePC(data);
@@ -195,8 +207,9 @@ bool TranslatorVisitor::arm_LDRB_imm(Cond cond, bool P, bool U, bool W, Reg n, R
 
     const u32 imm32 = imm12.ZeroExtend();
     const auto offset = ir.Imm32(imm32);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     const auto data = ir.ZeroExtendByteToWord(ir.ReadMemory8(address, IR::AccType::NORMAL));
+    WriteBack(ir, n, writeback);
 
     ir.SetRegister(t, data);
     return true;
@@ -219,8 +232,9 @@ bool TranslatorVisitor::arm_LDRB_reg(Cond cond, bool P, bool U, bool W, Reg n, R
     }
 
     const auto offset = EmitImmShift(ir.GetRegister(m), shift, imm5, ir.GetCFlag()).result;
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     const auto data = ir.ZeroExtendByteToWord(ir.ReadMemory8(address, IR::AccType::NORMAL));
+    WriteBack(ir, n, writeback);
 
     ir.SetRegister(t, data);
     return true;
@@ -247,16 +261,9 @@ bool TranslatorVisitor::arm_LDRD_lit(Cond cond, bool U, Reg t, Imm<4> imm8a, Imm
     const u32 base = ir.AlignPC(4);
     const u32 address = add ? (base + imm32) : (base - imm32);
 
-    // NOTE: If alignment is exactly off by 4, each word is an atomic access.
-    const IR::U64 data = ir.ReadMemory64(ir.Imm32(address), IR::AccType::ATOMIC);
-
-    if (ir.current_location.EFlag()) {
-        ir.SetRegister(t, ir.MostSignificantWord(data).result);
-        ir.SetRegister(t2, ir.LeastSignificantWord(data));
-    } else {
-        ir.SetRegister(t, ir.LeastSignificantWord(data));
-        ir.SetRegister(t2, ir.MostSignificantWord(data).result);
-    }
+    // A word at a time, as unicorn loads them: a fault at the second leaves Rt loaded
+    ir.SetRegister(t, ir.ReadMemory32(ir.Imm32(address), IR::AccType::ATOMIC));
+    ir.SetRegister(t2, ir.ReadMemory32(ir.Imm32(address + 4), IR::AccType::ATOMIC));
     return true;
 }
 
@@ -291,18 +298,12 @@ bool TranslatorVisitor::arm_LDRD_imm(Cond cond, bool P, bool U, bool W, Reg n, R
     const u32 imm32 = concatenate(imm8a, imm8b).ZeroExtend();
 
     const auto offset = ir.Imm32(imm32);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
 
-    // NOTE: If alignment is exactly off by 4, each word is an atomic access.
-    const IR::U64 data = ir.ReadMemory64(address, IR::AccType::ATOMIC);
-
-    if (ir.current_location.EFlag()) {
-        ir.SetRegister(t, ir.MostSignificantWord(data).result);
-        ir.SetRegister(t2, ir.LeastSignificantWord(data));
-    } else {
-        ir.SetRegister(t, ir.LeastSignificantWord(data));
-        ir.SetRegister(t2, ir.MostSignificantWord(data).result);
-    }
+    // A word at a time, as unicorn loads them: a fault at the second leaves Rt loaded
+    ir.SetRegister(t, ir.ReadMemory32(address, IR::AccType::ATOMIC));
+    ir.SetRegister(t2, ir.ReadMemory32(ir.Add(address, ir.Imm32(4)), IR::AccType::ATOMIC));
+    WriteBack(ir, n, writeback);
     return true;
 }
 
@@ -331,18 +332,12 @@ bool TranslatorVisitor::arm_LDRD_reg(Cond cond, bool P, bool U, bool W, Reg n, R
 
     const Reg t2 = t + 1;
     const auto offset = ir.GetRegister(m);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
 
-    // NOTE: If alignment is exactly off by 4, each word is an atomic access.
-    const IR::U64 data = ir.ReadMemory64(address, IR::AccType::ATOMIC);
-
-    if (ir.current_location.EFlag()) {
-        ir.SetRegister(t, ir.MostSignificantWord(data).result);
-        ir.SetRegister(t2, ir.LeastSignificantWord(data));
-    } else {
-        ir.SetRegister(t, ir.LeastSignificantWord(data));
-        ir.SetRegister(t2, ir.MostSignificantWord(data).result);
-    }
+    // A word at a time, as unicorn loads them: a fault at the second leaves Rt loaded
+    ir.SetRegister(t, ir.ReadMemory32(address, IR::AccType::ATOMIC));
+    ir.SetRegister(t2, ir.ReadMemory32(ir.Add(address, ir.Imm32(4)), IR::AccType::ATOMIC));
+    WriteBack(ir, n, writeback);
     return true;
 }
 
@@ -393,8 +388,9 @@ bool TranslatorVisitor::arm_LDRH_imm(Cond cond, bool P, bool U, bool W, Reg n, R
 
     const u32 imm32 = concatenate(imm8a, imm8b).ZeroExtend();
     const auto offset = ir.Imm32(imm32);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     const auto data = ir.ZeroExtendHalfToWord(ir.ReadMemory16(address, IR::AccType::NORMAL));
+    WriteBack(ir, n, writeback);
 
     ir.SetRegister(t, data);
     return true;
@@ -417,8 +413,9 @@ bool TranslatorVisitor::arm_LDRH_reg(Cond cond, bool P, bool U, bool W, Reg n, R
     }
 
     const auto offset = ir.GetRegister(m);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     const auto data = ir.ZeroExtendHalfToWord(ir.ReadMemory16(address, IR::AccType::NORMAL));
+    WriteBack(ir, n, writeback);
 
     ir.SetRegister(t, data);
     return true;
@@ -467,8 +464,9 @@ bool TranslatorVisitor::arm_LDRSB_imm(Cond cond, bool P, bool U, bool W, Reg n, 
 
     const u32 imm32 = concatenate(imm8a, imm8b).ZeroExtend();
     const auto offset = ir.Imm32(imm32);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     const auto data = ir.SignExtendByteToWord(ir.ReadMemory8(address, IR::AccType::NORMAL));
+    WriteBack(ir, n, writeback);
 
     ir.SetRegister(t, data);
     return true;
@@ -491,8 +489,9 @@ bool TranslatorVisitor::arm_LDRSB_reg(Cond cond, bool P, bool U, bool W, Reg n, 
     }
 
     const auto offset = ir.GetRegister(m);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     const auto data = ir.SignExtendByteToWord(ir.ReadMemory8(address, IR::AccType::NORMAL));
+    WriteBack(ir, n, writeback);
 
     ir.SetRegister(t, data);
     return true;
@@ -540,8 +539,9 @@ bool TranslatorVisitor::arm_LDRSH_imm(Cond cond, bool P, bool U, bool W, Reg n, 
 
     const u32 imm32 = concatenate(imm8a, imm8b).ZeroExtend();
     const auto offset = ir.Imm32(imm32);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     const auto data = ir.SignExtendHalfToWord(ir.ReadMemory16(address, IR::AccType::NORMAL));
+    WriteBack(ir, n, writeback);
 
     ir.SetRegister(t, data);
     return true;
@@ -564,8 +564,9 @@ bool TranslatorVisitor::arm_LDRSH_reg(Cond cond, bool P, bool U, bool W, Reg n, 
     }
 
     const auto offset = ir.GetRegister(m);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     const auto data = ir.SignExtendHalfToWord(ir.ReadMemory16(address, IR::AccType::NORMAL));
+    WriteBack(ir, n, writeback);
 
     ir.SetRegister(t, data);
     return true;
@@ -583,8 +584,9 @@ bool TranslatorVisitor::arm_STR_imm(Cond cond, bool P, bool U, bool W, Reg n, Re
     }
 
     const auto offset = ir.Imm32(imm12.ZeroExtend());
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     ir.WriteMemory32(address, ir.GetRegister(t), IR::AccType::NORMAL);
+    WriteBack(ir, n, writeback);
     return true;
 }
 
@@ -604,8 +606,9 @@ bool TranslatorVisitor::arm_STR_reg(Cond cond, bool P, bool U, bool W, Reg n, Re
     }
 
     const auto offset = EmitImmShift(ir.GetRegister(m), shift, imm5, ir.GetCFlag()).result;
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     ir.WriteMemory32(address, ir.GetRegister(t), IR::AccType::NORMAL);
+    WriteBack(ir, n, writeback);
     return true;
 }
 
@@ -625,8 +628,9 @@ bool TranslatorVisitor::arm_STRB_imm(Cond cond, bool P, bool U, bool W, Reg n, R
     }
 
     const auto offset = ir.Imm32(imm12.ZeroExtend());
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     ir.WriteMemory8(address, ir.LeastSignificantByte(ir.GetRegister(t)), IR::AccType::NORMAL);
+    WriteBack(ir, n, writeback);
     return true;
 }
 
@@ -646,8 +650,9 @@ bool TranslatorVisitor::arm_STRB_reg(Cond cond, bool P, bool U, bool W, Reg n, R
     }
 
     const auto offset = EmitImmShift(ir.GetRegister(m), shift, imm5, ir.GetCFlag()).result;
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     ir.WriteMemory8(address, ir.LeastSignificantByte(ir.GetRegister(t)), IR::AccType::NORMAL);
+    WriteBack(ir, n, writeback);
     return true;
 }
 
@@ -677,15 +682,14 @@ bool TranslatorVisitor::arm_STRD_imm(Cond cond, bool P, bool U, bool W, Reg n, R
 
     const u32 imm32 = concatenate(imm8a, imm8b).ZeroExtend();
     const auto offset = ir.Imm32(imm32);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     const auto value_a = ir.GetRegister(t);
     const auto value_b = ir.GetRegister(t2);
 
-    const IR::U64 data = ir.current_location.EFlag() ? ir.Pack2x32To1x64(value_b, value_a)
-                                                     : ir.Pack2x32To1x64(value_a, value_b);
-
-    // NOTE: If alignment is exactly off by 4, each word is an atomic access.
-    ir.WriteMemory64(address, data, IR::AccType::ATOMIC);
+    // A word at a time, as unicorn stores them
+    ir.WriteMemory32(address, value_a, IR::AccType::ATOMIC);
+    ir.WriteMemory32(ir.Add(address, ir.Imm32(4)), value_b, IR::AccType::ATOMIC);
+    WriteBack(ir, n, writeback);
     return true;
 }
 
@@ -714,15 +718,14 @@ bool TranslatorVisitor::arm_STRD_reg(Cond cond, bool P, bool U, bool W, Reg n, R
     }
 
     const auto offset = ir.GetRegister(m);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
     const auto value_a = ir.GetRegister(t);
     const auto value_b = ir.GetRegister(t2);
 
-    const IR::U64 data = ir.current_location.EFlag() ? ir.Pack2x32To1x64(value_b, value_a)
-                                                     : ir.Pack2x32To1x64(value_a, value_b);
-
-    // NOTE: If alignment is exactly off by 4, each word is an atomic access.
-    ir.WriteMemory64(address, data, IR::AccType::ATOMIC);
+    // A word at a time, as unicorn stores them
+    ir.WriteMemory32(address, value_a, IR::AccType::ATOMIC);
+    ir.WriteMemory32(ir.Add(address, ir.Imm32(4)), value_b, IR::AccType::ATOMIC);
+    WriteBack(ir, n, writeback);
     return true;
 }
 
@@ -743,9 +746,10 @@ bool TranslatorVisitor::arm_STRH_imm(Cond cond, bool P, bool U, bool W, Reg n, R
 
     const u32 imm32 = concatenate(imm8a, imm8b).ZeroExtend();
     const auto offset = ir.Imm32(imm32);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
 
     ir.WriteMemory16(address, ir.LeastSignificantHalf(ir.GetRegister(t)), IR::AccType::NORMAL);
+    WriteBack(ir, n, writeback);
     return true;
 }
 
@@ -765,9 +769,10 @@ bool TranslatorVisitor::arm_STRH_reg(Cond cond, bool P, bool U, bool W, Reg n, R
     }
 
     const auto offset = ir.GetRegister(m);
-    const auto address = GetAddress(ir, P, U, W, n, offset);
+    const auto [address, writeback] = GetAddress(ir, P, U, W, n, offset);
 
     ir.WriteMemory16(address, ir.LeastSignificantHalf(ir.GetRegister(t)), IR::AccType::NORMAL);
+    WriteBack(ir, n, writeback);
     return true;
 }
 
@@ -779,11 +784,13 @@ static bool LDMHelper(A32::IREmitter& ir, bool W, Reg n, RegList list, IR::U32 s
             address = ir.Add(address, ir.Imm32(4));
         }
     }
+    // The writeback after the last load, as in unicorn: a fault leaves the base as it was
+    const auto pc = mcl::bit::get_bit<15>(list) ? std::optional{ir.ReadMemory32(address, IR::AccType::ATOMIC)} : std::nullopt;
     if (W && !mcl::bit::get_bit(RegNumber(n), list)) {
         ir.SetRegister(n, writeback_address);
     }
-    if (mcl::bit::get_bit<15>(list)) {
-        ir.LoadWritePC(ir.ReadMemory32(address, IR::AccType::ATOMIC));
+    if (pc) {
+        ir.LoadWritePC(*pc);
         if (n == Reg::R13)
             ir.SetTerm(IR::Term::PopRSBHint{});
         else
@@ -881,11 +888,12 @@ static bool STMHelper(A32::IREmitter& ir, bool W, Reg n, RegList list, IR::U32 s
             address = ir.Add(address, ir.Imm32(4));
         }
     }
-    if (W) {
-        ir.SetRegister(n, writeback_address);
-    }
     if (mcl::bit::get_bit<15>(list)) {
         ir.WriteMemory32(address, ir.Imm32(ir.PC()), IR::AccType::ATOMIC);
+    }
+    // The writeback after the last store, as in unicorn: a fault leaves the base as it was
+    if (W) {
+        ir.SetRegister(n, writeback_address);
     }
     return true;
 }

@@ -122,6 +122,7 @@ struct EmitConfig {
 
     // Memory
     bool check_halt_on_memory_access;
+    bool precise_memory_callbacks;
 
     // Page table
     u64 page_table_pointer;
@@ -151,6 +152,7 @@ struct EmitConfig {
     void (*emit_condition_failed_terminal)(oaknut::CodeGenerator& code, EmitContext& ctx);
     void (*emit_terminal)(oaknut::CodeGenerator& code, EmitContext& ctx);
     void (*emit_check_memory_abort)(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, oaknut::Label& end);
+    void (*emit_store_access_pc)(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
 
     // State offsets
     size_t state_nzcv_offset;
@@ -178,5 +180,7 @@ void EmitA32ConditionFailedTerminal(oaknut::CodeGenerator& code, EmitContext& ct
 void EmitA64ConditionFailedTerminal(oaknut::CodeGenerator& code, EmitContext& ctx);
 void EmitA32CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, oaknut::Label& end);
 void EmitA64CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, oaknut::Label& end);
+void EmitA32StoreAccessPC(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
+void EmitA64StoreAccessPC(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
 
 }  // namespace Dynarmic::Backend::Arm64

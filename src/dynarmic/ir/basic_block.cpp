@@ -241,4 +241,14 @@ std::string DumpBlock(const IR::Block& block) {
     return ret;
 }
 
+bool Block::AccessesMemoryAfter(const Inst* last) const {
+    for (auto it = instructions.rbegin(); it != instructions.rend() && &*it != last; ++it) {
+        // A DC ZVA writes memory too, as A64CallbackConfigPass has it
+        if (it->IsMemoryReadOrWrite() || it->GetOpcode() == Opcode::A64DataCacheOperationRaised) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace Dynarmic::IR

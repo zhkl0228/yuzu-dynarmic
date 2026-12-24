@@ -70,6 +70,9 @@ public:
     reverse_iterator rend() { return instructions.rend(); }
     const_reverse_iterator rend() const { return instructions.rend(); }
 
+    /// Whether an instruction after last, or any when last is null, accesses memory, a DC ZVA included.
+    bool AccessesMemoryAfter(const Inst* last) const;
+
     const_iterator cbegin() const { return instructions.cbegin(); }
     const_iterator cend() const { return instructions.cend(); }
 

@@ -107,9 +107,11 @@ IR::Block TranslateThumb(LocationDescriptor descriptor, TranslateCallbacks* tcb,
     TranslatorVisitor visitor{block, descriptor, options};
 
     bool should_continue = true;
+    bool memory_accessed = false;
     do {
         const u32 arm_pc = visitor.ir.current_location.PC();
         u64 ticks_for_instruction = 1;
+        const IR::Inst* last = block.empty() ? nullptr : &block.back();
 
         if (!tcb->PreCodeReadHook(true, arm_pc, visitor.ir)) {
             should_continue = false;
@@ -159,6 +161,8 @@ IR::Block TranslateThumb(LocationDescriptor descriptor, TranslateCallbacks* tcb,
             break;
         }
 
+        memory_accessed = visitor.options.end_block_after_memory_access && block.AccessesMemoryAfter(last);
+
         // An exception leaves the IT state at the instruction that raised it, whose IT state the handler sees: it may
         // run that instruction after, as it goes on at its PC
         if (visitor.raised_exception) {
@@ -167,16 +171,21 @@ IR::Block TranslateThumb(LocationDescriptor descriptor, TranslateCallbacks* tcb,
             visitor.ir.current_location = visitor.ir.current_location.AdvancePC(static_cast<int>(visitor.current_instruction_size)).AdvanceIT();
         }
         block.CycleCount() += ticks_for_instruction;
-    } while (should_continue && CondCanContinue(visitor.cond_state, visitor.ir) && !single_step);
+    } while (should_continue && CondCanContinue(visitor.cond_state, visitor.ir) && !single_step && !memory_accessed);
 
-    if (visitor.cond_state == ConditionalState::Translating || visitor.cond_state == ConditionalState::Trailing || single_step) {
+    if (visitor.cond_state == ConditionalState::Translating || visitor.cond_state == ConditionalState::Trailing || single_step || memory_accessed) {
         if (should_continue) {
-            if (single_step) {
+            if (single_step || memory_accessed) {
                 visitor.ir.SetTerm(IR::Term::LinkBlock{visitor.ir.current_location});
             } else {
                 visitor.ir.SetTerm(IR::Term::LinkBlockFast{visitor.ir.current_location});
             }
         }
+    }
+    if (memory_accessed && !should_continue) {
+        // The instruction ended the block itself, having set the PC, as a branch does: a halt it raised still takes
+        // effect after it, which a dispatch hint might skip
+        block.ReplaceTerminal(IR::Term::CheckHalt{block.GetTerminal()});
     }
 
     ASSERT_MSG(block.HasTerminal(), "Terminal has not been set");

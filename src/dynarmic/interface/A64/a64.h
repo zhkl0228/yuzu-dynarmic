@@ -42,6 +42,18 @@ public:
     void ClearCache();
 
     /**
+     * Sets UserConfig::end_block_after_memory_access, and clears the code cache, translated as it was.
+     * Can be called at any time. Halts execution if called within a callback.
+     */
+    void SetEndBlockAfterMemoryAccess(bool value);
+
+    /**
+     * Sets UserConfig::keep_sets_before_memory_access, and clears the code cache, translated as it was.
+     * Can be called at any time. Halts execution if called within a callback.
+     */
+    void SetKeepSetsBeforeMemoryAccess(bool value);
+
+    /**
      * Invalidate the code cache at a range of addresses.
      * @param start_address The starting address of the range to invalidate.
      * @param length The length (in bytes) of the range to invalidate.

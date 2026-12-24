@@ -162,12 +162,16 @@ A32AddressSpace::A32AddressSpace(const A32::UserConfig& conf)
 }
 
 IR::Block A32AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
-    IR::Block ir_block = A32::Translate(A32::LocationDescriptor{descriptor}, conf.callbacks, {conf.arch_version, conf.define_unpredictable_behaviour, conf.hook_hint_instructions});
+    IR::Block ir_block = A32::Translate(A32::LocationDescriptor{descriptor}, conf.callbacks,
+                                        {.arch_version = conf.arch_version,
+                                         .define_unpredictable_behaviour = conf.define_unpredictable_behaviour,
+                                         .hook_hint_instructions = conf.hook_hint_instructions,
+                                         .end_block_after_memory_access = conf.end_block_after_memory_access});
 
     Optimization::PolyfillPass(ir_block, {});
     Optimization::NamingPass(ir_block);
     if (conf.HasOptimization(OptimizationFlag::GetSetElimination)) {
-        Optimization::A32GetSetElimination(ir_block, {.convert_nzc_to_nz = true});
+        Optimization::A32GetSetElimination(ir_block, {.convert_nzc_to_nz = true, .keep_sets_before_memory_access = conf.keep_sets_before_memory_access});
         Optimization::DeadCodeElimination(ir_block);
     }
     if (conf.HasOptimization(OptimizationFlag::ConstProp)) {
@@ -380,6 +384,7 @@ EmitConfig A32AddressSpace::GetEmitConfig() {
         .tpidr_el0{},
 
         .check_halt_on_memory_access = conf.check_halt_on_memory_access,
+        .precise_memory_callbacks = conf.precise_memory_callbacks,
 
         .page_table_pointer = mcl::bit_cast<u64>(conf.page_table),
         .page_table_address_space_bits = 32,
@@ -404,6 +409,7 @@ EmitConfig A32AddressSpace::GetEmitConfig() {
         .emit_condition_failed_terminal = EmitA32ConditionFailedTerminal,
         .emit_terminal = EmitA32Terminal,
         .emit_check_memory_abort = EmitA32CheckMemoryAbort,
+        .emit_store_access_pc = EmitA32StoreAccessPC,
 
         .state_nzcv_offset = offsetof(A32JitState, cpsr_nzcv),
         .state_fpsr_offset = offsetof(A32JitState, fpsr),

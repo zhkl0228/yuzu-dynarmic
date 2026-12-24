@@ -118,6 +118,16 @@ public:
         HaltExecution(HaltReason::CacheInvalidation);
     }
 
+    void SetEndBlockAfterMemoryAccess(bool value) {
+        conf.end_block_after_memory_access = value;
+        ClearCache();
+    }
+
+    void SetKeepSetsBeforeMemoryAccess(bool value) {
+        conf.keep_sets_before_memory_access = value;
+        ClearCache();
+    }
+
     void InvalidateCacheRange(u64 start_address, size_t length) {
         std::unique_lock lock{invalidation_mutex};
         const auto end_address = static_cast<u64>(start_address + length - 1);
@@ -271,12 +281,14 @@ private:
         // JIT Compile
         const auto get_code = [this](u64 vaddr) { return conf.callbacks->MemoryReadCode(vaddr); };
         IR::Block ir_block = A64::Translate(A64::LocationDescriptor{current_location}, get_code,
-                                            {conf.define_unpredictable_behaviour, conf.wall_clock_cntpct});
+                                            {.define_unpredictable_behaviour = conf.define_unpredictable_behaviour,
+                                             .wall_clock_cntpct = conf.wall_clock_cntpct,
+                                             .end_block_after_memory_access = conf.end_block_after_memory_access});
         Optimization::PolyfillPass(ir_block, polyfill_options);
         Optimization::A64CallbackConfigPass(ir_block, conf);
         Optimization::NamingPass(ir_block);
         if (conf.HasOptimization(OptimizationFlag::GetSetElimination) && !conf.check_halt_on_memory_access) {
-            Optimization::A64GetSetElimination(ir_block);
+            Optimization::A64GetSetElimination(ir_block, {.keep_sets_before_memory_access = conf.keep_sets_before_memory_access});
             Optimization::DeadCodeElimination(ir_block);
         }
         if (conf.HasOptimization(OptimizationFlag::ConstProp)) {
@@ -314,7 +326,7 @@ private:
 
     bool is_executing = false;
 
-    const UserConfig conf;
+    UserConfig conf;
     A64JitState jit_state;
     BlockOfCode block_of_code;
     A64EmitX64 emitter;
@@ -340,6 +352,14 @@ HaltReason Jit::Step() {
 
 void Jit::ClearCache() {
     impl->ClearCache();
+}
+
+void Jit::SetEndBlockAfterMemoryAccess(bool value) {
+    impl->SetEndBlockAfterMemoryAccess(value);
+}
+
+void Jit::SetKeepSetsBeforeMemoryAccess(bool value) {
+    impl->SetKeepSetsBeforeMemoryAccess(value);
 }
 
 void Jit::InvalidateCacheRange(u64 start_address, size_t length) {

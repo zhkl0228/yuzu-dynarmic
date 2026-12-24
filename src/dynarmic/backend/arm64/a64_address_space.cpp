@@ -330,12 +330,14 @@ A64AddressSpace::A64AddressSpace(const A64::UserConfig& conf)
 IR::Block A64AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
     const auto get_code = [this](u64 vaddr) { return conf.callbacks->MemoryReadCode(vaddr); };
     IR::Block ir_block = A64::Translate(A64::LocationDescriptor{descriptor}, get_code,
-                                        {conf.define_unpredictable_behaviour, conf.wall_clock_cntpct});
+                                        {.define_unpredictable_behaviour = conf.define_unpredictable_behaviour,
+                                         .wall_clock_cntpct = conf.wall_clock_cntpct,
+                                         .end_block_after_memory_access = conf.end_block_after_memory_access});
 
     Optimization::A64CallbackConfigPass(ir_block, conf);
     Optimization::NamingPass(ir_block);
     if (conf.HasOptimization(OptimizationFlag::GetSetElimination) && !conf.check_halt_on_memory_access) {
-        Optimization::A64GetSetElimination(ir_block);
+        Optimization::A64GetSetElimination(ir_block, {.keep_sets_before_memory_access = conf.keep_sets_before_memory_access});
         Optimization::DeadCodeElimination(ir_block);
     }
     if (conf.HasOptimization(OptimizationFlag::ConstProp)) {
@@ -556,6 +558,7 @@ EmitConfig A64AddressSpace::GetEmitConfig() {
         .tpidr_el0 = conf.tpidr_el0,
 
         .check_halt_on_memory_access = conf.check_halt_on_memory_access,
+        .precise_memory_callbacks = conf.precise_memory_callbacks,
 
         .page_table_pointer = mcl::bit_cast<u64>(conf.page_table),
         .page_table_address_space_bits = conf.page_table_address_space_bits,
@@ -580,6 +583,7 @@ EmitConfig A64AddressSpace::GetEmitConfig() {
         .emit_condition_failed_terminal = EmitA64ConditionFailedTerminal,
         .emit_terminal = EmitA64Terminal,
         .emit_check_memory_abort = EmitA64CheckMemoryAbort,
+        .emit_store_access_pc = EmitA64StoreAccessPC,
 
         .state_nzcv_offset = offsetof(A64JitState, cpsr_nzcv),
         .state_fpsr_offset = offsetof(A64JitState, fpsr),

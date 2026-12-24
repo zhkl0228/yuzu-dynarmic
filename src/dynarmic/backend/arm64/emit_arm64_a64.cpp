@@ -152,7 +152,7 @@ void EmitA64ConditionFailedTerminal(oaknut::CodeGenerator& code, EmitContext& ct
 }
 
 void EmitA64CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, oaknut::Label& end) {
-    if (!ctx.conf.check_halt_on_memory_access) {
+    if (!ctx.conf.check_halt_on_memory_access && !ctx.conf.precise_memory_callbacks) {
         return;
     }
 
@@ -164,6 +164,18 @@ void EmitA64CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::
     code.MOV(Xscratch0, current_location.PC());
     code.STR(Xscratch0, Xstate, offsetof(A64JitState, pc));
     EmitRelocation(code, ctx, LinkTarget::ReturnFromRunCode);
+}
+
+// Has the PC at the instruction that accesses memory, for the memory callback about to be called: uses Xscratch0
+void EmitA64StoreAccessPC(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    if (!ctx.conf.precise_memory_callbacks) {
+        return;
+    }
+
+    const A64::LocationDescriptor current_location{IR::LocationDescriptor{inst->GetArg(0).GetU64()}};
+
+    code.MOV(Xscratch0, current_location.PC());
+    code.STR(Xscratch0, Xstate, offsetof(A64JitState, pc));
 }
 
 template<>

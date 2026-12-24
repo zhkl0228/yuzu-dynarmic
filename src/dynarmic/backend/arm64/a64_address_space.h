@@ -17,6 +17,9 @@ class A64AddressSpace final : public AddressSpace {
 public:
     explicit A64AddressSpace(const A64::UserConfig& conf);
 
+    void SetEndBlockAfterMemoryAccess(bool value) { conf.end_block_after_memory_access = value; }
+    void SetKeepSetsBeforeMemoryAccess(bool value) { conf.keep_sets_before_memory_access = value; }
+
     IR::Block GenerateIR(IR::LocationDescriptor) const override;
 
     void InvalidateCacheRanges(const boost::icl::interval_set<u64>& ranges);
@@ -28,7 +31,7 @@ protected:
     EmitConfig GetEmitConfig() override;
     void RegisterNewBasicBlock(const IR::Block& block, const EmittedBlockInfo& block_info) override;
 
-    const A64::UserConfig conf;
+    A64::UserConfig conf;
     BlockRangeInformation<u64> block_ranges;
 };
 

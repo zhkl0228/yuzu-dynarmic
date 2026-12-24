@@ -173,7 +173,7 @@ void EmitA32ConditionFailedTerminal(oaknut::CodeGenerator& code, EmitContext& ct
 }
 
 void EmitA32CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, oaknut::Label& end) {
-    if (!ctx.conf.check_halt_on_memory_access) {
+    if (!ctx.conf.check_halt_on_memory_access && !ctx.conf.precise_memory_callbacks) {
         return;
     }
 
@@ -186,6 +186,18 @@ void EmitA32CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::
     code.MOV(Wscratch0, current_location.PC());
     code.STR(Wscratch0, Xstate, offsetof(A32JitState, regs) + sizeof(u32) * 15);
     EmitRelocation(code, ctx, LinkTarget::ReturnFromRunCode);
+}
+
+// Has the PC at the instruction that accesses memory, for the memory callback about to be called: uses Xscratch0
+void EmitA32StoreAccessPC(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    if (!ctx.conf.precise_memory_callbacks) {
+        return;
+    }
+
+    const A32::LocationDescriptor current_location{IR::LocationDescriptor{inst->GetArg(0).GetU64()}};
+
+    code.MOV(Wscratch0, current_location.PC());
+    code.STR(Wscratch0, Xstate, offsetof(A32JitState, regs) + sizeof(u32) * 15);
 }
 
 template<>

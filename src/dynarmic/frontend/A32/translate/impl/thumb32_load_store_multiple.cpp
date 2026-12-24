@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: 0BSD
  */
 
+#include <optional>
+
 #include <mcl/bit/bit_count.hpp>
 
 #include "dynarmic/frontend/A32/translate/impl/a32_translate_impl.h"
@@ -20,12 +22,14 @@ static bool LDMHelper(A32::IREmitter& ir, bool W, Reg n, u32 list, const IR::U32
             address = ir.Add(address, ir.Imm32(4));
         }
     }
+    // The writeback after the last load, as in unicorn: a fault leaves the base as it was
+    const auto pc = mcl::bit::get_bit<15>(list) ? std::optional{ir.ReadMemory32(address, IR::AccType::ATOMIC)} : std::nullopt;
     if (W && !mcl::bit::get_bit(RegNumber(n), list)) {
         ir.SetRegister(n, writeback_address);
     }
-    if (mcl::bit::get_bit<15>(list)) {
+    if (pc) {
         ir.UpdateUpperLocationDescriptor();
-        ir.LoadWritePC(ir.ReadMemory32(address, IR::AccType::ATOMIC));
+        ir.LoadWritePC(*pc);
         if (n == Reg::R13) {
             ir.SetTerm(IR::Term::PopRSBHint{});
         } else {

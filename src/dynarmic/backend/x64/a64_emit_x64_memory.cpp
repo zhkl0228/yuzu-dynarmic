@@ -408,7 +408,7 @@ void A64EmitX64::EmitA64ExclusiveWriteMemory128(A64EmitContext& ctx, IR::Inst* i
 }
 
 void A64EmitX64::EmitCheckMemoryAbort(A64EmitContext&, IR::Inst* inst, Xbyak::Label* end) {
-    if (!conf.check_halt_on_memory_access) {
+    if (!conf.check_halt_on_memory_access && !conf.precise_memory_callbacks) {
         return;
     }
 
@@ -426,6 +426,17 @@ void A64EmitX64::EmitCheckMemoryAbort(A64EmitContext&, IR::Inst* inst, Xbyak::La
     code.mov(qword[r15 + offsetof(A64JitState, pc)], rax);
     code.ForceReturnFromRunCode();
     code.L(skip);
+}
+
+// Has the PC at the instruction that accesses memory, for the memory callback about to be called: no register changes
+void A64EmitX64::EmitStoreAccessPC(IR::Inst* inst) {
+    if (!conf.precise_memory_callbacks) {
+        return;
+    }
+
+    const u64 pc = A64::LocationDescriptor{IR::LocationDescriptor{inst->GetArg(0).GetU64()}}.PC();
+    code.mov(dword[r15 + offsetof(A64JitState, pc)], static_cast<u32>(pc));
+    code.mov(dword[r15 + offsetof(A64JitState, pc) + sizeof(u32)], static_cast<u32>(pc >> 32));
 }
 
 }  // namespace Dynarmic::Backend::X64

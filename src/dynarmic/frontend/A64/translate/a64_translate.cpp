@@ -20,8 +20,10 @@ IR::Block Translate(LocationDescriptor descriptor, MemoryReadCodeFuncType memory
     TranslatorVisitor visitor{block, descriptor, std::move(options)};
 
     bool should_continue = true;
+    bool memory_accessed = false;
     do {
         const u64 pc = visitor.ir.current_location->PC();
+        const IR::Inst* last = block.empty() ? nullptr : &block.back();
 
         if (const auto instruction = memory_read_code(pc)) {
             if (auto decoder = Decode<TranslatorVisitor>(*instruction)) {
@@ -33,12 +35,18 @@ IR::Block Translate(LocationDescriptor descriptor, MemoryReadCodeFuncType memory
             should_continue = visitor.RaiseException(Exception::NoExecuteFault);
         }
 
+        memory_accessed = visitor.options.end_block_after_memory_access && block.AccessesMemoryAfter(last);
+
         visitor.ir.current_location = visitor.ir.current_location->AdvancePC(4);
         block.CycleCount()++;
-    } while (should_continue && !single_step);
+    } while (should_continue && !single_step && !memory_accessed);
 
-    if (single_step && should_continue) {
+    if ((single_step || memory_accessed) && should_continue) {
         visitor.ir.SetTerm(IR::Term::LinkBlock{*visitor.ir.current_location});
+    } else if (memory_accessed) {
+        // The instruction ended the block itself, having set the PC, as a branch does: a halt it raised still takes
+        // effect after it, which a dispatch hint might skip
+        block.ReplaceTerminal(IR::Term::CheckHalt{block.GetTerminal()});
     }
 
     ASSERT_MSG(block.HasTerminal(), "Terminal has not been set");

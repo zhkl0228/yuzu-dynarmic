@@ -118,6 +118,16 @@ struct Jit::Impl {
         HaltExecution(HaltReason::CacheInvalidation);
     }
 
+    void SetEndBlockAfterMemoryAccess(bool value) {
+        conf.end_block_after_memory_access = value;
+        ClearCache();
+    }
+
+    void SetKeepSetsBeforeMemoryAccess(bool value) {
+        conf.keep_sets_before_memory_access = value;
+        ClearCache();
+    }
+
     void InvalidateCacheRange(std::uint32_t start_address, std::size_t length) {
         std::unique_lock lock{invalidation_mutex};
         invalid_cache_ranges.add(boost::icl::discrete_interval<u32>::closed(start_address, static_cast<u32>(start_address + length - 1)));
@@ -213,11 +223,15 @@ private:
         }
         block_of_code.EnsureMemoryCommitted(MINIMUM_REMAINING_CODESIZE);
 
-        IR::Block ir_block = A32::Translate(A32::LocationDescriptor{descriptor}, conf.callbacks, {conf.arch_version, conf.define_unpredictable_behaviour, conf.hook_hint_instructions});
+        IR::Block ir_block = A32::Translate(A32::LocationDescriptor{descriptor}, conf.callbacks,
+                                            {.arch_version = conf.arch_version,
+                                             .define_unpredictable_behaviour = conf.define_unpredictable_behaviour,
+                                             .hook_hint_instructions = conf.hook_hint_instructions,
+                                             .end_block_after_memory_access = conf.end_block_after_memory_access});
         Optimization::PolyfillPass(ir_block, polyfill_options);
         Optimization::NamingPass(ir_block);
         if (conf.HasOptimization(OptimizationFlag::GetSetElimination) && !conf.check_halt_on_memory_access) {
-            Optimization::A32GetSetElimination(ir_block, {.convert_nz_to_nzc = true});
+            Optimization::A32GetSetElimination(ir_block, {.convert_nz_to_nzc = true, .keep_sets_before_memory_access = conf.keep_sets_before_memory_access});
             Optimization::DeadCodeElimination(ir_block);
         }
         if (conf.HasOptimization(OptimizationFlag::ConstProp)) {
@@ -257,7 +271,7 @@ private:
     A32EmitX64 emitter;
     Optimization::PolyfillOptions polyfill_options;
 
-    const A32::UserConfig conf;
+    A32::UserConfig conf;
 
     Jit* jit_interface;
 
@@ -282,6 +296,14 @@ HaltReason Jit::Step() {
 
 void Jit::ClearCache() {
     impl->ClearCache();
+}
+
+void Jit::SetEndBlockAfterMemoryAccess(bool value) {
+    impl->SetEndBlockAfterMemoryAccess(value);
+}
+
+void Jit::SetKeepSetsBeforeMemoryAccess(bool value) {
+    impl->SetKeepSetsBeforeMemoryAccess(value);
 }
 
 void Jit::InvalidateCacheRange(std::uint32_t start_address, std::size_t length) {

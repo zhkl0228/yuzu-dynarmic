@@ -21,7 +21,7 @@ namespace Dynarmic::Optimization {
 
 namespace {
 
-void FlagsPass(IR::Block& block) {
+void FlagsPass(IR::Block& block, bool keep_sets_before_memory_access) {
     using Iterator = std::reverse_iterator<IR::Block::iterator>;
 
     struct FlagInfo {
@@ -167,6 +167,14 @@ void FlagsPass(IR::Block& block) {
             break;
         }
         default: {
+            if (keep_sets_before_memory_access && inst->IsMemoryReadOrWrite()) {
+                // Walking backwards: the flag writes before the access stay, though writes after it replace them
+                nzcvq.set_not_required = false;
+                nzcv.set_not_required = false;
+                nz.set_not_required = false;
+                c_flag.set_not_required = false;
+                ge.set_not_required = false;
+            }
             if (inst->ReadsFromCPSR() || inst->WritesToCPSR()) {
                 nzcvq = {};
                 nzcv = {};
@@ -180,7 +188,7 @@ void FlagsPass(IR::Block& block) {
     }
 }
 
-void RegisterPass(IR::Block& block) {
+void RegisterPass(IR::Block& block, bool keep_sets_before_memory_access) {
     using Iterator = IR::Block::iterator;
 
     struct RegInfo {
@@ -357,6 +365,15 @@ void RegisterPass(IR::Block& block) {
             break;
         }
         default: {
+            if (keep_sets_before_memory_access && inst->IsMemoryReadOrWrite()) {
+                // The writes so far stay, though the values they wrote still serve the reads after
+                for (auto& info : reg_info) {
+                    info.last_set_instruction = std::nullopt;
+                }
+                for (auto& info : ext_reg_info) {
+                    info.last_set_instruction = std::nullopt;
+                }
+            }
             if (inst->ReadsFromCoreRegister() || inst->WritesToCoreRegister()) {
                 reg_info = {};
                 ext_reg_info = {};
@@ -369,9 +386,9 @@ void RegisterPass(IR::Block& block) {
 
 }  // namespace
 
-void A32GetSetElimination(IR::Block& block, A32GetSetEliminationOptions) {
-    FlagsPass(block);
-    RegisterPass(block);
+void A32GetSetElimination(IR::Block& block, A32GetSetEliminationOptions opt) {
+    FlagsPass(block, opt.keep_sets_before_memory_access);
+    RegisterPass(block, opt.keep_sets_before_memory_access);
 }
 
 }  // namespace Dynarmic::Optimization

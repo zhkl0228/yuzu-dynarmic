@@ -224,6 +224,22 @@ struct UserConfig {
     /// for exit after every data memory access by the emulated program.
     bool check_halt_on_memory_access = false;
 
+    /// This lets the memory callbacks see the instruction that accesses memory, at no cost where the page table
+    /// serves the access. If true, the PC holds the address of the instruction when a memory callback is called, and
+    /// a HaltReason::MemoryAbort a callback raises stops the instruction at the access, with the PC at it, as with
+    /// check_halt_on_memory_access. The other registers are as keep_sets_before_memory_access has them.
+    bool precise_memory_callbacks = false;
+
+    /// If true, every register holds what the instruction that accesses memory reads when a memory callback is
+    /// called: the get/set elimination does not drop a register write before a memory access. This costs a store of
+    /// each register a block writes before each of its memory accesses. Jit::SetKeepSetsBeforeMemoryAccess changes it.
+    bool keep_sets_before_memory_access = false;
+
+    /// If true, each instruction that accesses memory ends its block, with a LinkBlock: without cycle counting, a
+    /// halt a memory callback raises then takes effect right after the instruction. Jit::SetEndBlockAfterMemoryAccess
+    /// changes it.
+    bool end_block_after_memory_access = false;
+
     /// This option allows you to disable cycle counting. If this is set to false,
     /// AddTicks and GetTicksRemaining are never called, and no cycle counting is done.
     bool enable_cycle_counting = true;
