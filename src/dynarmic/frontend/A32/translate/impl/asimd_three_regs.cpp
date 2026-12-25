@@ -6,6 +6,7 @@
 #include <mcl/bit/bit_field.hpp>
 
 #include "dynarmic/frontend/A32/translate/impl/a32_translate_impl.h"
+#include "dynarmic/frontend/sha1.h"
 
 namespace Dynarmic::A32 {
 namespace {
@@ -273,6 +274,19 @@ bool HighHalfNarrow(TranslatorVisitor& v, bool R, bool D, size_t sz, size_t Vn, 
     return true;
 }
 
+template<typename Callable>
+bool SHA1Instruction(TranslatorVisitor& v, bool D, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm, Callable fn) {
+    if (!Q || mcl::bit::get_bit<0>(Vd) || mcl::bit::get_bit<0>(Vn) || mcl::bit::get_bit<0>(Vm)) {
+        return v.UndefinedInstruction();
+    }
+
+    const auto d = ToVector(Q, Vd, D);
+    const auto n = ToVector(Q, Vn, N);
+    const auto m = ToVector(Q, Vm, M);
+
+    v.ir.SetVector(d, fn(v.ir.GetVector(d), v.ir.GetVector(n), v.ir.GetVector(m)));
+    return true;
+}
 }  // Anonymous namespace
 
 // ASIMD Three registers of the same length
@@ -901,6 +915,30 @@ bool TranslatorVisitor::asimd_VRSQRTS(bool D, bool sz, size_t Vn, size_t Vd, boo
     });
 }
 
+bool TranslatorVisitor::v8_SHA1C(bool D, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
+    return SHA1Instruction(*this, D, Vn, Vd, N, Q, M, Vm, [this](const auto& d, const auto& n, const auto& m) {
+        return SHA1::HashUpdate(ir, d, n, m, SHA1::Choose);
+    });
+}
+
+bool TranslatorVisitor::v8_SHA1P(bool D, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
+    return SHA1Instruction(*this, D, Vn, Vd, N, Q, M, Vm, [this](const auto& d, const auto& n, const auto& m) {
+        return SHA1::HashUpdate(ir, d, n, m, SHA1::Parity);
+    });
+}
+
+bool TranslatorVisitor::v8_SHA1M(bool D, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
+    return SHA1Instruction(*this, D, Vn, Vd, N, Q, M, Vm, [this](const auto& d, const auto& n, const auto& m) {
+        return SHA1::HashUpdate(ir, d, n, m, SHA1::Majority);
+    });
+}
+
+bool TranslatorVisitor::v8_SHA1SU0(bool D, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
+    return SHA1Instruction(*this, D, Vn, Vd, N, Q, M, Vm, [this](const auto& d, const auto& n, const auto& m) {
+        return SHA1::ScheduleUpdate0(ir, d, n, m);
+    });
+}
+
 bool TranslatorVisitor::v8_SHA256H(bool D, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
     if (!Q || mcl::bit::get_bit<0>(Vd) || mcl::bit::get_bit<0>(Vn) || mcl::bit::get_bit<0>(Vm)) {
         return UndefinedInstruction();
@@ -1065,7 +1103,7 @@ bool TranslatorVisitor::asimd_VMULL(bool U, bool D, size_t sz, size_t Vn, size_t
         return DecodeError();
     }
 
-    if ((P & (U || sz == 0b10)) || mcl::bit::get_bit<0>(Vd)) {
+    if ((P & (U || sz == 0b01)) || mcl::bit::get_bit<0>(Vd)) {
         return UndefinedInstruction();
     }
 

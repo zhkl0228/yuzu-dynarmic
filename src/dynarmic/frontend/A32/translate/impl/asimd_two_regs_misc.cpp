@@ -8,6 +8,7 @@
 #include <mcl/bit/bit_field.hpp>
 
 #include "dynarmic/frontend/A32/translate/impl/a32_translate_impl.h"
+#include "dynarmic/frontend/sha1.h"
 
 namespace Dynarmic::A32 {
 namespace {
@@ -237,6 +238,33 @@ bool TranslatorVisitor::v8_AESMC(bool D, size_t sz, size_t Vd, bool M, size_t Vm
     const auto m = ToVector(true, Vm, M);
     const auto reg_m = ir.GetVector(m);
     const auto result = ir.AESMixColumns(reg_m);
+
+    ir.SetVector(d, result);
+    return true;
+}
+
+bool TranslatorVisitor::v8_SHA1H(bool D, size_t sz, size_t Vd, bool M, size_t Vm) {
+    if (sz != 0b10 || mcl::bit::get_bit<0>(Vd) || mcl::bit::get_bit<0>(Vm)) {
+        return UndefinedInstruction();
+    }
+
+    const auto d = ToVector(true, Vd, D);
+    const auto m = ToVector(true, Vm, M);
+    const auto low = ir.VectorGetElement(32, ir.GetVector(m), 0);
+    const auto result = ir.VectorSetElement(32, ir.ZeroVector(), 0, ir.RotateRight(low, ir.Imm8(2)));
+
+    ir.SetVector(d, result);
+    return true;
+}
+
+bool TranslatorVisitor::v8_SHA1SU1(bool D, size_t sz, size_t Vd, bool M, size_t Vm) {
+    if (sz != 0b10 || mcl::bit::get_bit<0>(Vd) || mcl::bit::get_bit<0>(Vm)) {
+        return UndefinedInstruction();
+    }
+
+    const auto d = ToVector(true, Vd, D);
+    const auto m = ToVector(true, Vm, M);
+    const auto result = SHA1::ScheduleUpdate1(ir, ir.GetVector(d), ir.GetVector(m));
 
     ir.SetVector(d, result);
     return true;

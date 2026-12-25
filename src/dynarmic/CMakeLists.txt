@@ -71,6 +71,7 @@ add_library(dynarmic
     frontend/decoder/matcher.h
     frontend/imm.cpp
     frontend/imm.h
+    frontend/sha1.h
     interface/exclusive_monitor.h
     interface/optimization_flags.h
     ir/acc_type.h
