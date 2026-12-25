@@ -244,7 +244,7 @@ void AxxEmitX64::EmitExclusiveReadMemory(AxxEmitContext& ctx, IR::Inst* inst) {
         }
         code.CallLambda(
             [](AxxUserConfig& conf, Axx::VAddr vaddr) -> T {
-                return conf.global_monitor->ReadAndMark<T>(conf.processor_id, vaddr, [&]() -> T {
+                return conf.global_monitor->ReadAndMark<T>(conf.processor_id, MonitorAddress(conf, vaddr), [&]() -> T {
                     return (conf.callbacks->*callback)(vaddr);
                 });
             });
@@ -264,7 +264,7 @@ void AxxEmitX64::EmitExclusiveReadMemory(AxxEmitContext& ctx, IR::Inst* inst) {
         }
         code.CallLambda(
             [](AxxUserConfig& conf, Axx::VAddr vaddr, Vector& ret) {
-                ret = conf.global_monitor->ReadAndMark<Vector>(conf.processor_id, vaddr, [&]() -> Vector {
+                ret = conf.global_monitor->ReadAndMark<Vector>(conf.processor_id, MonitorAddress(conf, vaddr), [&]() -> Vector {
                     return (conf.callbacks->*callback)(vaddr);
                 });
             });
@@ -305,7 +305,7 @@ void AxxEmitX64::EmitExclusiveWriteMemory(AxxEmitContext& ctx, IR::Inst* inst) {
 
         code.CallLambda(
             [](AxxUserConfig& conf, Axx::VAddr vaddr, T value) -> u32 {
-                return conf.global_monitor->DoExclusiveOperation<T>(conf.processor_id, vaddr,
+                return conf.global_monitor->DoExclusiveOperation<T>(conf.processor_id, MonitorAddress(conf, vaddr),
                                                                     [&](T expected) -> bool {
                                                                         return (conf.callbacks->*callback)(vaddr, value, expected);
                                                                     })
@@ -321,7 +321,7 @@ void AxxEmitX64::EmitExclusiveWriteMemory(AxxEmitContext& ctx, IR::Inst* inst) {
         code.movaps(xword[code.ABI_PARAM3], xmm1);
         code.CallLambda(
             [](AxxUserConfig& conf, Axx::VAddr vaddr, Vector& value) -> u32 {
-                return conf.global_monitor->DoExclusiveOperation<Vector>(conf.processor_id, vaddr,
+                return conf.global_monitor->DoExclusiveOperation<Vector>(conf.processor_id, MonitorAddress(conf, vaddr),
                                                                          [&](Vector expected) -> bool {
                                                                              return (conf.callbacks->*callback)(vaddr, value, expected);
                                                                          })

@@ -5,6 +5,8 @@
 
 #include "dynarmic/backend/arm64/a64_address_space.h"
 
+#include <mcl/bit/bit_field.hpp>
+
 #include "dynarmic/backend/arm64/a64_jitstate.h"
 #include "dynarmic/backend/arm64/abi.h"
 #include "dynarmic/backend/arm64/devirtualize.h"
@@ -19,6 +21,10 @@
 #include "dynarmic/ir/opt/passes.h"
 
 namespace Dynarmic::Backend::Arm64 {
+
+static A64::VAddr MonitorAddress(const A64::UserConfig& conf, A64::VAddr vaddr) {
+    return conf.ignore_top_byte ? vaddr & mcl::bit::ones<u64>(56) : vaddr;
+}
 
 template<auto mfp, typename T>
 static void* EmitCallTrampoline(oaknut::CodeGenerator& code, T* this_) {
@@ -78,7 +84,7 @@ static void* EmitExclusiveReadCallTrampoline(oaknut::CodeGenerator& code, const 
     oaknut::Label l_addr, l_this;
 
     auto fn = [](const A64::UserConfig& conf, A64::VAddr vaddr) -> T {
-        return conf.global_monitor->ReadAndMark<T>(conf.processor_id, vaddr, [&]() -> T {
+        return conf.global_monitor->ReadAndMark<T>(conf.processor_id, MonitorAddress(conf, vaddr), [&]() -> T {
             return (conf.callbacks->*callback)(vaddr);
         });
     };
@@ -133,7 +139,7 @@ static void* EmitExclusiveWriteCallTrampoline(oaknut::CodeGenerator& code, const
     oaknut::Label l_addr, l_this;
 
     auto fn = [](const A64::UserConfig& conf, A64::VAddr vaddr, T value) -> u32 {
-        return conf.global_monitor->DoExclusiveOperation<T>(conf.processor_id, vaddr,
+        return conf.global_monitor->DoExclusiveOperation<T>(conf.processor_id, MonitorAddress(conf, vaddr),
                                                             [&](T expected) -> bool {
                                                                 return (conf.callbacks->*callback)(vaddr, value, expected);
                                                             })
@@ -216,7 +222,7 @@ static void* EmitExclusiveRead128CallTrampoline(oaknut::CodeGenerator& code, con
     oaknut::Label l_addr, l_this;
 
     auto fn = [](const A64::UserConfig& conf, A64::VAddr vaddr) -> Vector {
-        return conf.global_monitor->ReadAndMark<Vector>(conf.processor_id, vaddr, [&]() -> Vector {
+        return conf.global_monitor->ReadAndMark<Vector>(conf.processor_id, MonitorAddress(conf, vaddr), [&]() -> Vector {
             return conf.callbacks->MemoryRead128(vaddr);
         });
     };
@@ -298,7 +304,7 @@ static void* EmitExclusiveWrite128CallTrampoline(oaknut::CodeGenerator& code, co
     oaknut::Label l_addr, l_this;
 
     auto fn = [](const A64::UserConfig& conf, A64::VAddr vaddr, Vector value) -> u32 {
-        return conf.global_monitor->DoExclusiveOperation<Vector>(conf.processor_id, vaddr,
+        return conf.global_monitor->DoExclusiveOperation<Vector>(conf.processor_id, MonitorAddress(conf, vaddr),
                                                                  [&](Vector expected) -> bool {
                                                                      return conf.callbacks->MemoryWriteExclusive128(vaddr, value, expected);
                                                                  })
@@ -575,6 +581,7 @@ EmitConfig A64AddressSpace::GetEmitConfig() {
         .page_table_address_space_bits = conf.page_table_address_space_bits,
         .page_table_pointer_mask_bits = conf.page_table_pointer_mask_bits,
         .silently_mirror_page_table = conf.silently_mirror_page_table,
+        .ignore_top_byte = conf.ignore_top_byte,
         .absolute_offset_page_table = conf.absolute_offset_page_table,
         .detect_misaligned_access_via_page_table = conf.detect_misaligned_access_via_page_table,
         .only_detect_misalignment_via_page_table_on_page_boundary = conf.only_detect_misalignment_via_page_table_on_page_boundary,

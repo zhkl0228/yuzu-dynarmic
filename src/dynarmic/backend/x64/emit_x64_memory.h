@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: 0BSD
  */
 
+#include <mcl/bit/bit_field.hpp>
 #include <mcl/bit_cast.hpp>
 #include <xbyak/xbyak.h>
 
@@ -22,6 +23,14 @@ using namespace Xbyak::util;
 constexpr size_t page_bits = 12;
 constexpr size_t page_size = 1 << page_bits;
 constexpr size_t page_mask = (1 << page_bits) - 1;
+
+[[maybe_unused]] A32::VAddr MonitorAddress(const A32::UserConfig&, A32::VAddr vaddr) {
+    return vaddr;
+}
+
+[[maybe_unused]] A64::VAddr MonitorAddress(const A64::UserConfig& conf, A64::VAddr vaddr) {
+    return conf.ignore_top_byte ? vaddr & mcl::bit::ones<u64>(56) : vaddr;
+}
 
 template<typename EmitContext>
 void EmitDetectMisalignedVAddr(BlockOfCode& code, EmitContext& ctx, size_t bitsize, Xbyak::Label& abort, Xbyak::Reg64 vaddr, Xbyak::Reg64 tmp) {
@@ -142,7 +151,12 @@ template<>
     } else {
         ASSERT(valid_page_index_bits < 32);
         code.mov(tmp, vaddr);
-        code.shr(tmp, int(page_bits));
+        if (ctx.conf.ignore_top_byte) {
+            code.shl(tmp, 8);
+            code.shr(tmp, int(8 + page_bits));
+        } else {
+            code.shr(tmp, int(page_bits));
+        }
         code.test(tmp, u32(-(1 << valid_page_index_bits)));
         code.jnz(abort, code.T_NEAR);
     }

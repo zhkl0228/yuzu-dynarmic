@@ -223,6 +223,12 @@ struct UserConfig {
     /// relevant memory callback.
     /// This is only used if page_table is not nullptr.
     bool silently_mirror_page_table = true;
+    /// Determines if page_table is looked up without the top byte of the address, as TBI0 and
+    /// TBI1 of TCR_EL1 have the hardware do, and if the exclusive monitor ignores it. The other
+    /// bits above page_table_address_space_bits still count, unless silently_mirror_page_table
+    /// has them ignored too. The memory callbacks get the address as it is, top byte included.
+    /// Takes neither fastmem_pointer nor absolute_offset_page_table.
+    bool ignore_top_byte = false;
     /// Determines if the pointer in the page_table shall be offseted locally or globally.
     /// 'false' will access page_table[addr >> bits][addr & mask]
     /// 'true'  will access page_table[addr >> bits][addr]

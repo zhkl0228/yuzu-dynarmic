@@ -274,7 +274,11 @@ std::pair<oaknut::XReg, oaknut::XReg> InlinePageTableEmitVAddrLookup(oaknut::Cod
     if (ctx.conf.silently_mirror_page_table || unused_top_bits == 0) {
         code.UBFX(Xscratch0, Xaddr, page_bits, valid_page_index_bits);
     } else {
-        code.LSR(Xscratch0, Xaddr, page_bits);
+        if (ctx.conf.ignore_top_byte) {
+            code.UBFX(Xscratch0, Xaddr, page_bits, 56 - page_bits);
+        } else {
+            code.LSR(Xscratch0, Xaddr, page_bits);
+        }
         code.TST(Xscratch0, u64(~u64(0)) << valid_page_index_bits);
         code.B(NE, *fallback);
     }
