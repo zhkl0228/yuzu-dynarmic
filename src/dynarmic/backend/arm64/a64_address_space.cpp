@@ -557,7 +557,8 @@ void A64AddressSpace::EmitPrelude() {
 
     prelude_info.end_of_prelude = code.offset();
 
-    mem.invalidate_all();
+    // Not all of the memory: the rest has no code yet, and Emit does this for each block
+    mem.invalidate(mem.ptr(), prelude_info.end_of_prelude);
     ProtectCodeMemory();
 }
 
