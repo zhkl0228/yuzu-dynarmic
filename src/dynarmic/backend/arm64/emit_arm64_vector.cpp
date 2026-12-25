@@ -3,7 +3,11 @@
  * SPDX-License-Identifier: 0BSD
  */
 
+#include <array>
+
+#include <mcl/bit/bit_field.hpp>
 #include <mcl/mp/metavalue/lift_value.hpp>
+#include <mcl/stdint.hpp>
 #include <oaknut/oaknut.hpp>
 
 #include "dynarmic/backend/arm64/a32_jitstate.h"
@@ -11,6 +15,7 @@
 #include "dynarmic/backend/arm64/emit_arm64.h"
 #include "dynarmic/backend/arm64/emit_context.h"
 #include "dynarmic/backend/arm64/fpsr_manager.h"
+#include "dynarmic/backend/arm64/host_feature.h"
 #include "dynarmic/backend/arm64/reg_alloc.h"
 #include "dynarmic/common/always_false.h"
 #include "dynarmic/ir/basic_block.h"
@@ -1219,9 +1224,30 @@ void EmitIR<IR::Opcode::VectorPolynomialMultiplyLong8>(oaknut::CodeGenerator& co
     EmitThreeOpArrangedWiden<8>(code, ctx, inst, [&](auto Vresult, auto Va, auto Vb) { code.PMULL(Vresult, Va, Vb); });
 }
 
+static void PolynomialMultiplyLong64(std::array<u64, 2>& result, const std::array<u64, 2>& a, const std::array<u64, 2>& b) {
+    u64 low = 0;
+    u64 high = 0;
+    for (size_t i = 0; i < 64; i++) {
+        if (mcl::bit::get_bit(i, b[0])) {
+            low ^= a[0] << i;
+            high ^= i == 0 ? 0 : a[0] >> (64 - i);
+        }
+    }
+    result = {low, high};
+}
+
 template<>
 void EmitIR<IR::Opcode::VectorPolynomialMultiplyLong64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    EmitThreeOpArrangedWiden<64>(code, ctx, inst, [&](auto Vresult, auto Va, auto Vb) { code.PMULL(Vresult, Va, Vb); });
+    if (HasHostFeature(HostFeature::PMULL)) {
+        EmitThreeOpArrangedWiden<64>(code, ctx, inst, [&](auto Vresult, auto Va, auto Vb) { code.PMULL(Vresult, Va, Vb); });
+        return;
+    }
+
+    EmitThreeOp(code, ctx, inst, [&](auto& Qresult, auto& Qa, auto& Qb) {
+        ctx.reg_alloc.SpillFlags();
+        ctx.fpsr.Spill();
+        ABI_CallVectorFunction(code, reinterpret_cast<const void*>(&PolynomialMultiplyLong64), Qresult, {Qa, Qb});
+    });
 }
 
 template<>

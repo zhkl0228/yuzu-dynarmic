@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <mcl/bit/bit_field.hpp>
+#include <mcl/bit_cast.hpp>
 #include <mcl/stdint.hpp>
 #include <oaknut/oaknut.hpp>
 
@@ -86,6 +87,26 @@ void ABI_PopRegisters(oaknut::CodeGenerator& code, RegisterList rl, size_t frame
     DO_IT(fpr, QReg, LDP, LDR, frame_info.gprs_size)
 
     code.ADD(SP, SP, frame_info.gprs_size + frame_info.fprs_size);
+}
+
+void ABI_CallVectorFunction(oaknut::CodeGenerator& code, const void* fn, oaknut::QReg Qresult, std::initializer_list<oaknut::QReg> operands) {
+    const RegisterList saved = ABI_CALLER_SAVE & ~ToRegList(Qresult);
+    const size_t stack_size = (1 + operands.size()) * fpr_size;
+
+    ABI_PushRegisters(code, saved, stack_size);
+
+    int i = 0;
+    code.ADD(X0, SP, 0);
+    for (const oaknut::QReg operand : operands) {
+        i++;
+        code.ADD(oaknut::XReg{i}, SP, i * fpr_size);
+        code.STR(operand, oaknut::XReg{i});
+    }
+    code.MOV(Xscratch0, mcl::bit_cast<u64>(fn));
+    code.BLR(Xscratch0);
+    code.LDR(Qresult, SP);
+
+    ABI_PopRegisters(code, saved, stack_size);
 }
 
 }  // namespace Dynarmic::Backend::Arm64

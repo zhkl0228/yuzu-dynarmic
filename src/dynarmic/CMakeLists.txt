@@ -376,6 +376,8 @@ if ("arm64" IN_LIST ARCHITECTURE)
         backend/arm64/fastmem.h
         backend/arm64/fpsr_manager.cpp
         backend/arm64/fpsr_manager.h
+        backend/arm64/host_feature.cpp
+        backend/arm64/host_feature.h
         backend/arm64/reg_alloc.cpp
         backend/arm64/reg_alloc.h
         backend/arm64/stack_layout.h

@@ -76,4 +76,7 @@ constexpr RegisterList ABI_CALLER_SAVE = 0xffffffff'4000ffff;
 void ABI_PushRegisters(oaknut::CodeGenerator& code, RegisterList rl, size_t stack_space);
 void ABI_PopRegisters(oaknut::CodeGenerator& code, RegisterList rl, size_t stack_space);
 
+/// Calls a function that gets a pointer to the result and one to each operand. The flags and FPSR have to be spilled.
+void ABI_CallVectorFunction(oaknut::CodeGenerator& code, const void* fn, oaknut::QReg Qresult, std::initializer_list<oaknut::QReg> operands);
+
 }  // namespace Dynarmic::Backend::Arm64

@@ -9,7 +9,10 @@
 #include "dynarmic/backend/arm64/abi.h"
 #include "dynarmic/backend/arm64/emit_arm64.h"
 #include "dynarmic/backend/arm64/emit_context.h"
+#include "dynarmic/backend/arm64/fpsr_manager.h"
+#include "dynarmic/backend/arm64/host_feature.h"
 #include "dynarmic/backend/arm64/reg_alloc.h"
+#include "dynarmic/common/crypto/aes.h"
 #include "dynarmic/common/crypto/pac.h"
 #include "dynarmic/ir/basic_block.h"
 #include "dynarmic/ir/microinstruction.h"
@@ -71,46 +74,51 @@ void EmitIR<IR::Opcode::CRC32ISO64>(oaknut::CodeGenerator& code, EmitContext& ct
     EmitCRC<64>(code, ctx, inst, [&](auto& Woutput, auto& Winput, auto& Xdata) { code.CRC32X(Woutput, Winput, Xdata); });
 }
 
-template<>
-void EmitIR<IR::Opcode::AESDecryptSingleRound>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+template<typename EmitFn>
+static void EmitAES(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, void (*fallback)(Common::Crypto::AES::State&, const Common::Crypto::AES::State&), EmitFn emit_fn) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
     auto Qoutput = ctx.reg_alloc.WriteQ(inst);
     auto Qinput = ctx.reg_alloc.ReadQ(args[0]);
     RegAlloc::Realize(Qoutput, Qinput);
 
-    code.MOVI(Qoutput->toD(), oaknut::RepImm{0});
-    code.AESD(Qoutput->B16(), Qinput->B16());
+    if (HasHostFeature(HostFeature::AES)) {
+        emit_fn(Qoutput, Qinput);
+        return;
+    }
+
+    ctx.reg_alloc.SpillFlags();
+    ctx.fpsr.Spill();
+    ABI_CallVectorFunction(code, reinterpret_cast<const void*>(fallback), Qoutput, {Qinput});
+}
+
+template<>
+void EmitIR<IR::Opcode::AESDecryptSingleRound>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    EmitAES(code, ctx, inst, &Common::Crypto::AES::DecryptSingleRound, [&](auto& Qoutput, auto& Qinput) {
+        code.MOVI(Qoutput->toD(), oaknut::RepImm{0});
+        code.AESD(Qoutput->B16(), Qinput->B16());
+    });
 }
 
 template<>
 void EmitIR<IR::Opcode::AESEncryptSingleRound>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
-    auto Qoutput = ctx.reg_alloc.WriteQ(inst);
-    auto Qinput = ctx.reg_alloc.ReadQ(args[0]);
-    RegAlloc::Realize(Qoutput, Qinput);
-
-    code.MOVI(Qoutput->toD(), oaknut::RepImm{0});
-    code.AESE(Qoutput->B16(), Qinput->B16());
+    EmitAES(code, ctx, inst, &Common::Crypto::AES::EncryptSingleRound, [&](auto& Qoutput, auto& Qinput) {
+        code.MOVI(Qoutput->toD(), oaknut::RepImm{0});
+        code.AESE(Qoutput->B16(), Qinput->B16());
+    });
 }
 
 template<>
 void EmitIR<IR::Opcode::AESInverseMixColumns>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
-    auto Qoutput = ctx.reg_alloc.WriteQ(inst);
-    auto Qinput = ctx.reg_alloc.ReadQ(args[0]);
-    RegAlloc::Realize(Qoutput, Qinput);
-
-    code.AESIMC(Qoutput->B16(), Qinput->B16());
+    EmitAES(code, ctx, inst, &Common::Crypto::AES::InverseMixColumns, [&](auto& Qoutput, auto& Qinput) {
+        code.AESIMC(Qoutput->B16(), Qinput->B16());
+    });
 }
 
 template<>
 void EmitIR<IR::Opcode::AESMixColumns>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
-    auto Qoutput = ctx.reg_alloc.WriteQ(inst);
-    auto Qinput = ctx.reg_alloc.ReadQ(args[0]);
-    RegAlloc::Realize(Qoutput, Qinput);
-
-    code.AESMC(Qoutput->B16(), Qinput->B16());
+    EmitAES(code, ctx, inst, &Common::Crypto::AES::MixColumns, [&](auto& Qoutput, auto& Qinput) {
+        code.AESMC(Qoutput->B16(), Qinput->B16());
+    });
 }
 
 template<>

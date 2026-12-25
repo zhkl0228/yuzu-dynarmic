@@ -9,6 +9,7 @@
 #include "dynarmic/backend/arm64/abi.h"
 #include "dynarmic/backend/arm64/devirtualize.h"
 #include "dynarmic/backend/arm64/emit_arm64.h"
+#include "dynarmic/backend/arm64/host_feature.h"
 #include "dynarmic/backend/arm64/stack_layout.h"
 #include "dynarmic/common/cast_util.h"
 #include "dynarmic/common/fp/fpcr.h"
@@ -168,7 +169,7 @@ IR::Block A32AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
                                          .hook_hint_instructions = conf.hook_hint_instructions,
                                          .end_block_after_memory_access = conf.end_block_after_memory_access});
 
-    Optimization::PolyfillPass(ir_block, {});
+    Optimization::PolyfillPass(ir_block, {.sha256 = !HasHostFeature(HostFeature::SHA256)});
     Optimization::NamingPass(ir_block);
     if (conf.HasOptimization(OptimizationFlag::GetSetElimination)) {
         Optimization::A32GetSetElimination(ir_block, {.convert_nzc_to_nz = true, .keep_sets_before_memory_access = conf.keep_sets_before_memory_access});
