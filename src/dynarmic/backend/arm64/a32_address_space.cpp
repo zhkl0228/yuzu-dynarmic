@@ -169,7 +169,7 @@ IR::Block A32AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
                                          .hook_hint_instructions = conf.hook_hint_instructions,
                                          .end_block_after_memory_access = conf.end_block_after_memory_access});
 
-    Optimization::PolyfillPass(ir_block, {.sha256 = !HasHostFeature(HostFeature::SHA256)});
+    Optimization::PolyfillPass(ir_block, {.sha1 = !HasHostFeature(HostFeature::SHA1), .sha256 = !HasHostFeature(HostFeature::SHA256)});
     Optimization::NamingPass(ir_block);
     if (conf.HasOptimization(OptimizationFlag::GetSetElimination)) {
         Optimization::A32GetSetElimination(ir_block, {.convert_nzc_to_nz = true, .keep_sets_before_memory_access = conf.keep_sets_before_memory_access});

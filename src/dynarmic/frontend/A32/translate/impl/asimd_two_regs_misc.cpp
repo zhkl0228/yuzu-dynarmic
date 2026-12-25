@@ -8,7 +8,6 @@
 #include <mcl/bit/bit_field.hpp>
 
 #include "dynarmic/frontend/A32/translate/impl/a32_translate_impl.h"
-#include "dynarmic/frontend/sha1.h"
 
 namespace Dynarmic::A32 {
 namespace {
@@ -250,8 +249,7 @@ bool TranslatorVisitor::v8_SHA1H(bool D, size_t sz, size_t Vd, bool M, size_t Vm
 
     const auto d = ToVector(true, Vd, D);
     const auto m = ToVector(true, Vm, M);
-    const auto low = ir.VectorGetElement(32, ir.GetVector(m), 0);
-    const auto result = ir.VectorSetElement(32, ir.ZeroVector(), 0, ir.RotateRight(low, ir.Imm8(2)));
+    const auto result = ir.SHA1FixedRotate(ir.GetVector(m));
 
     ir.SetVector(d, result);
     return true;
@@ -264,7 +262,7 @@ bool TranslatorVisitor::v8_SHA1SU1(bool D, size_t sz, size_t Vd, bool M, size_t 
 
     const auto d = ToVector(true, Vd, D);
     const auto m = ToVector(true, Vm, M);
-    const auto result = SHA1::ScheduleUpdate1(ir, ir.GetVector(d), ir.GetVector(m));
+    const auto result = ir.SHA1MessageSchedule1(ir.GetVector(d), ir.GetVector(m));
 
     ir.SetVector(d, result);
     return true;

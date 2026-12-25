@@ -274,6 +274,12 @@ OPCODE(AESMixColumns,                                       U128,           U128
 OPCODE(SM4AccessSubstitutionBox,                            U8,             U8                                                              )
 
 // SHA instructions
+OPCODE(SHA1FixedRotate,                                     U128,           U128                                                            )
+OPCODE(SHA1HashChoose,                                      U128,           U128,           U128,           U128                            )
+OPCODE(SHA1HashMajority,                                    U128,           U128,           U128,           U128                            )
+OPCODE(SHA1HashParity,                                      U128,           U128,           U128,           U128                            )
+OPCODE(SHA1MessageSchedule0,                                U128,           U128,           U128,           U128                            )
+OPCODE(SHA1MessageSchedule1,                                U128,           U128,           U128                                            )
 OPCODE(SHA256Hash,                                          U128,           U128,           U128,           U128,           U1              )
 OPCODE(SHA256MessageSchedule0,                              U128,           U128,           U128                                            )
 OPCODE(SHA256MessageSchedule1,                              U128,           U128,           U128,           U128                            )

@@ -11,6 +11,7 @@ namespace Dynarmic::Backend::Arm64 {
 enum class HostFeature {
     AES,
     PMULL,
+    SHA1,
     SHA256,
 };
 

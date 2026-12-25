@@ -4,42 +4,36 @@
  */
 
 #include "dynarmic/frontend/A64/translate/impl/impl.h"
-#include "dynarmic/frontend/sha1.h"
 
 namespace Dynarmic::A64 {
 
 bool TranslatorVisitor::SHA1C(Vec Vm, Vec Vn, Vec Vd) {
-    ir.SetQ(Vd, SHA1::HashUpdate(ir, ir.GetQ(Vd), ir.GetQ(Vn), ir.GetQ(Vm), SHA1::Choose));
+    ir.SetQ(Vd, ir.SHA1HashChoose(ir.GetQ(Vd), ir.GetQ(Vn), ir.GetQ(Vm)));
     return true;
 }
 
 bool TranslatorVisitor::SHA1M(Vec Vm, Vec Vn, Vec Vd) {
-    ir.SetQ(Vd, SHA1::HashUpdate(ir, ir.GetQ(Vd), ir.GetQ(Vn), ir.GetQ(Vm), SHA1::Majority));
+    ir.SetQ(Vd, ir.SHA1HashMajority(ir.GetQ(Vd), ir.GetQ(Vn), ir.GetQ(Vm)));
     return true;
 }
 
 bool TranslatorVisitor::SHA1P(Vec Vm, Vec Vn, Vec Vd) {
-    ir.SetQ(Vd, SHA1::HashUpdate(ir, ir.GetQ(Vd), ir.GetQ(Vn), ir.GetQ(Vm), SHA1::Parity));
+    ir.SetQ(Vd, ir.SHA1HashParity(ir.GetQ(Vd), ir.GetQ(Vn), ir.GetQ(Vm)));
     return true;
 }
 
 bool TranslatorVisitor::SHA1SU0(Vec Vm, Vec Vn, Vec Vd) {
-    ir.SetQ(Vd, SHA1::ScheduleUpdate0(ir, ir.GetQ(Vd), ir.GetQ(Vn), ir.GetQ(Vm)));
+    ir.SetQ(Vd, ir.SHA1MessageSchedule0(ir.GetQ(Vd), ir.GetQ(Vn), ir.GetQ(Vm)));
     return true;
 }
 
 bool TranslatorVisitor::SHA1SU1(Vec Vn, Vec Vd) {
-    ir.SetQ(Vd, SHA1::ScheduleUpdate1(ir, ir.GetQ(Vd), ir.GetQ(Vn)));
+    ir.SetQ(Vd, ir.SHA1MessageSchedule1(ir.GetQ(Vd), ir.GetQ(Vn)));
     return true;
 }
 
 bool TranslatorVisitor::SHA1H(Vec Vn, Vec Vd) {
-    const IR::U128 data = ir.GetS(Vn);
-
-    const IR::U128 result = ir.VectorOr(ir.VectorLogicalShiftLeft(32, data, 30),
-                                        ir.VectorLogicalShiftRight(32, data, 2));
-
-    ir.SetS(Vd, result);
+    ir.SetQ(Vd, ir.SHA1FixedRotate(ir.GetS(Vn)));
     return true;
 }
 

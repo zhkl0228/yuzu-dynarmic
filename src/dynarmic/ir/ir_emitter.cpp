@@ -916,6 +916,30 @@ U8 IREmitter::SM4AccessSubstitutionBox(const U8& a) {
     return Inst<U8>(Opcode::SM4AccessSubstitutionBox, a);
 }
 
+U128 IREmitter::SHA1FixedRotate(const U128& a) {
+    return Inst<U128>(Opcode::SHA1FixedRotate, a);
+}
+
+U128 IREmitter::SHA1HashChoose(const U128& x, const U128& y, const U128& w) {
+    return Inst<U128>(Opcode::SHA1HashChoose, x, y, w);
+}
+
+U128 IREmitter::SHA1HashMajority(const U128& x, const U128& y, const U128& w) {
+    return Inst<U128>(Opcode::SHA1HashMajority, x, y, w);
+}
+
+U128 IREmitter::SHA1HashParity(const U128& x, const U128& y, const U128& w) {
+    return Inst<U128>(Opcode::SHA1HashParity, x, y, w);
+}
+
+U128 IREmitter::SHA1MessageSchedule0(const U128& x, const U128& y, const U128& z) {
+    return Inst<U128>(Opcode::SHA1MessageSchedule0, x, y, z);
+}
+
+U128 IREmitter::SHA1MessageSchedule1(const U128& x, const U128& y) {
+    return Inst<U128>(Opcode::SHA1MessageSchedule1, x, y);
+}
+
 U128 IREmitter::SHA256Hash(const U128& x, const U128& y, const U128& w, bool part1) {
     return Inst<U128>(Opcode::SHA256Hash, x, y, w, Imm1(part1));
 }

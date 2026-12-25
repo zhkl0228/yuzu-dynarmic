@@ -10,6 +10,30 @@ namespace Dynarmic::Backend::X64 {
 
 using namespace Xbyak::util;
 
+void EmitX64::EmitSHA1FixedRotate(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected SHA1FixedRotate");
+}
+
+void EmitX64::EmitSHA1HashChoose(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected SHA1HashChoose");
+}
+
+void EmitX64::EmitSHA1HashMajority(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected SHA1HashMajority");
+}
+
+void EmitX64::EmitSHA1HashParity(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected SHA1HashParity");
+}
+
+void EmitX64::EmitSHA1MessageSchedule0(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected SHA1MessageSchedule0");
+}
+
+void EmitX64::EmitSHA1MessageSchedule1(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected SHA1MessageSchedule1");
+}
+
 void EmitX64::EmitSHA256Hash(EmitContext& ctx, IR::Inst* inst) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
 

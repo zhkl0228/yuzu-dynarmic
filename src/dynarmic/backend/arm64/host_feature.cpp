@@ -18,6 +18,8 @@ bool HasHostFeature(HostFeature feature) {
         return features.has(oaknut::CpuFeature::AES);
     case HostFeature::PMULL:
         return features.has(oaknut::CpuFeature::PMULL);
+    case HostFeature::SHA1:
+        return features.has(oaknut::CpuFeature::SHA1);
     case HostFeature::SHA256:
         return features.has(oaknut::CpuFeature::SHA256);
     }

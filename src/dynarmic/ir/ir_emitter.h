@@ -217,6 +217,13 @@ public:
 
     U8 SM4AccessSubstitutionBox(const U8& a);
 
+    U128 SHA1FixedRotate(const U128& a);
+    U128 SHA1HashChoose(const U128& x, const U128& y, const U128& w);
+    U128 SHA1HashMajority(const U128& x, const U128& y, const U128& w);
+    U128 SHA1HashParity(const U128& x, const U128& y, const U128& w);
+    U128 SHA1MessageSchedule0(const U128& x, const U128& y, const U128& z);
+    U128 SHA1MessageSchedule1(const U128& x, const U128& y);
+
     U128 SHA256Hash(const U128& x, const U128& y, const U128& w, bool part1);
     U128 SHA256MessageSchedule0(const U128& x, const U128& y);
     U128 SHA256MessageSchedule1(const U128& x, const U128& y, const U128& z);

@@ -6,7 +6,6 @@
 #include <mcl/bit/bit_field.hpp>
 
 #include "dynarmic/frontend/A32/translate/impl/a32_translate_impl.h"
-#include "dynarmic/frontend/sha1.h"
 
 namespace Dynarmic::A32 {
 namespace {
@@ -917,25 +916,25 @@ bool TranslatorVisitor::asimd_VRSQRTS(bool D, bool sz, size_t Vn, size_t Vd, boo
 
 bool TranslatorVisitor::v8_SHA1C(bool D, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
     return SHA1Instruction(*this, D, Vn, Vd, N, Q, M, Vm, [this](const auto& d, const auto& n, const auto& m) {
-        return SHA1::HashUpdate(ir, d, n, m, SHA1::Choose);
+        return ir.SHA1HashChoose(d, n, m);
     });
 }
 
 bool TranslatorVisitor::v8_SHA1P(bool D, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
     return SHA1Instruction(*this, D, Vn, Vd, N, Q, M, Vm, [this](const auto& d, const auto& n, const auto& m) {
-        return SHA1::HashUpdate(ir, d, n, m, SHA1::Parity);
+        return ir.SHA1HashParity(d, n, m);
     });
 }
 
 bool TranslatorVisitor::v8_SHA1M(bool D, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
     return SHA1Instruction(*this, D, Vn, Vd, N, Q, M, Vm, [this](const auto& d, const auto& n, const auto& m) {
-        return SHA1::HashUpdate(ir, d, n, m, SHA1::Majority);
+        return ir.SHA1HashMajority(d, n, m);
     });
 }
 
 bool TranslatorVisitor::v8_SHA1SU0(bool D, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
     return SHA1Instruction(*this, D, Vn, Vd, N, Q, M, Vm, [this](const auto& d, const auto& n, const auto& m) {
-        return SHA1::ScheduleUpdate0(ir, d, n, m);
+        return ir.SHA1MessageSchedule0(d, n, m);
     });
 }
 

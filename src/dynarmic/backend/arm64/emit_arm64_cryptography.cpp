@@ -130,6 +130,70 @@ void EmitIR<IR::Opcode::SM4AccessSubstitutionBox>(oaknut::CodeGenerator& code, E
 }
 
 template<>
+void EmitIR<IR::Opcode::SHA1FixedRotate>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Qresult = ctx.reg_alloc.WriteQ(inst);
+    auto Qoperand = ctx.reg_alloc.ReadQ(args[0]);
+    RegAlloc::Realize(Qresult, Qoperand);
+
+    code.SHA1H(Qresult->toS(), Qoperand->toS());
+}
+
+template<>
+void EmitIR<IR::Opcode::SHA1HashChoose>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Qx = ctx.reg_alloc.ReadWriteQ(args[0], inst);
+    auto Qy = ctx.reg_alloc.ReadQ(args[1]);
+    auto Qw = ctx.reg_alloc.ReadQ(args[2]);
+    RegAlloc::Realize(Qx, Qy, Qw);
+
+    code.SHA1C(Qx, Qy->toS(), Qw->S4());
+}
+
+template<>
+void EmitIR<IR::Opcode::SHA1HashMajority>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Qx = ctx.reg_alloc.ReadWriteQ(args[0], inst);
+    auto Qy = ctx.reg_alloc.ReadQ(args[1]);
+    auto Qw = ctx.reg_alloc.ReadQ(args[2]);
+    RegAlloc::Realize(Qx, Qy, Qw);
+
+    code.SHA1M(Qx, Qy->toS(), Qw->S4());
+}
+
+template<>
+void EmitIR<IR::Opcode::SHA1HashParity>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Qx = ctx.reg_alloc.ReadWriteQ(args[0], inst);
+    auto Qy = ctx.reg_alloc.ReadQ(args[1]);
+    auto Qw = ctx.reg_alloc.ReadQ(args[2]);
+    RegAlloc::Realize(Qx, Qy, Qw);
+
+    code.SHA1P(Qx, Qy->toS(), Qw->S4());
+}
+
+template<>
+void EmitIR<IR::Opcode::SHA1MessageSchedule0>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Qa = ctx.reg_alloc.ReadWriteQ(args[0], inst);
+    auto Qb = ctx.reg_alloc.ReadQ(args[1]);
+    auto Qc = ctx.reg_alloc.ReadQ(args[2]);
+    RegAlloc::Realize(Qa, Qb, Qc);
+
+    code.SHA1SU0(Qa->S4(), Qb->S4(), Qc->S4());
+}
+
+template<>
+void EmitIR<IR::Opcode::SHA1MessageSchedule1>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Qa = ctx.reg_alloc.ReadWriteQ(args[0], inst);
+    auto Qb = ctx.reg_alloc.ReadQ(args[1]);
+    RegAlloc::Realize(Qa, Qb);
+
+    code.SHA1SU1(Qa->S4(), Qb->S4());
+}
+
+template<>
 void EmitIR<IR::Opcode::SHA256Hash>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
     const bool part1 = args[3].GetImmediateU1();

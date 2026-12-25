@@ -21,6 +21,7 @@ class Block;
 namespace Dynarmic::Optimization {
 
 struct PolyfillOptions {
+    bool sha1 = false;
     bool sha256 = false;
     bool vector_multiply_widen = false;
 

@@ -335,7 +335,7 @@ IR::Block A64AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
                                          .wall_clock_cntpct = conf.wall_clock_cntpct,
                                          .end_block_after_memory_access = conf.end_block_after_memory_access});
 
-    Optimization::PolyfillPass(ir_block, {.sha256 = !HasHostFeature(HostFeature::SHA256)});
+    Optimization::PolyfillPass(ir_block, {.sha1 = !HasHostFeature(HostFeature::SHA1), .sha256 = !HasHostFeature(HostFeature::SHA256)});
     Optimization::A64CallbackConfigPass(ir_block, conf);
     Optimization::NamingPass(ir_block);
     if (conf.HasOptimization(OptimizationFlag::GetSetElimination) && !conf.check_halt_on_memory_access) {
