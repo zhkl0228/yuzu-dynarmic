@@ -49,6 +49,15 @@ struct TranslatorVisitor final {
     IR::UAnyU128 V_scalar(size_t bitsize, Vec vec);
     void V_scalar(size_t bitsize, Vec vec, IR::UAnyU128 value);
 
+    /// The first bits of the register, repeated in all of the vector. An operation on vectors reports the exceptions of
+    /// all elements, and these have only those of the instruction. Zeros can have others: 0 / 0 is an invalid operation.
+    IR::U128 V_repeated(size_t bitsize, Vec vec);
+    /// Sets the register to the first bits of the vector
+    void V_first(size_t bitsize, Vec vec, IR::U128 value);
+
+    /// A scalar of half precision comes in single precision, which has all of them exactly
+    IR::U32U64 V_single_or_double(size_t bitsize, Vec vec);
+
     IR::U128 Vpart(size_t bitsize, Vec vec, size_t part);
     void Vpart(size_t bitsize, Vec vec, size_t part, IR::U128 value);
 

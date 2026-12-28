@@ -12,6 +12,10 @@ bool TranslatorVisitor::FMADD_float(Imm<2> type, Vec Vm, Vec Va, Vec Vn, Vec Vd)
     if (!datasize) {
         return UnallocatedEncoding();
     }
+    if (*datasize == 16) {
+        V_first(16, Vd, ir.FPVectorMulAdd(16, V_repeated(16, Va), V_repeated(16, Vn), V_repeated(16, Vm)));
+        return true;
+    }
 
     const IR::U16U32U64 operanda = V_scalar(*datasize, Va);
     const IR::U16U32U64 operand1 = V_scalar(*datasize, Vn);
@@ -25,6 +29,10 @@ bool TranslatorVisitor::FMSUB_float(Imm<2> type, Vec Vm, Vec Va, Vec Vn, Vec Vd)
     const auto datasize = FPGetDataSize(type);
     if (!datasize) {
         return UnallocatedEncoding();
+    }
+    if (*datasize == 16) {
+        V_first(16, Vd, ir.FPVectorMulAdd(16, V_repeated(16, Va), ir.FPVectorNeg(16, V_repeated(16, Vn)), V_repeated(16, Vm)));
+        return true;
     }
 
     const IR::U16U32U64 operanda = V_scalar(*datasize, Va);
@@ -40,6 +48,10 @@ bool TranslatorVisitor::FNMADD_float(Imm<2> type, Vec Vm, Vec Va, Vec Vn, Vec Vd
     if (!datasize) {
         return UnallocatedEncoding();
     }
+    if (*datasize == 16) {
+        V_first(16, Vd, ir.FPVectorMulAdd(16, ir.FPVectorNeg(16, V_repeated(16, Va)), ir.FPVectorNeg(16, V_repeated(16, Vn)), V_repeated(16, Vm)));
+        return true;
+    }
 
     const IR::U16U32U64 operanda = V_scalar(*datasize, Va);
     const IR::U16U32U64 operand1 = V_scalar(*datasize, Vn);
@@ -53,6 +65,10 @@ bool TranslatorVisitor::FNMSUB_float(Imm<2> type, Vec Vm, Vec Va, Vec Vn, Vec Vd
     const auto datasize = FPGetDataSize(type);
     if (!datasize) {
         return UnallocatedEncoding();
+    }
+    if (*datasize == 16) {
+        V_first(16, Vd, ir.FPVectorMulAdd(16, ir.FPVectorNeg(16, V_repeated(16, Va)), V_repeated(16, Vn), V_repeated(16, Vm)));
+        return true;
     }
 
     const IR::U16U32U64 operanda = V_scalar(*datasize, Va);

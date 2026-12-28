@@ -16,6 +16,8 @@ bool HasHostFeature(HostFeature feature) {
     switch (feature) {
     case HostFeature::AES:
         return features.has(oaknut::CpuFeature::AES);
+    case HostFeature::FP16:
+        return features.has(oaknut::CpuFeature::FP16);
     case HostFeature::PMULL:
         return features.has(oaknut::CpuFeature::PMULL);
     case HostFeature::SHA1:

@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: 0BSD
  */
 
+#include "dynarmic/common/fp/rounding_mode.h"
+#include "dynarmic/frontend/A64/a64_location_descriptor.h"
 #include "dynarmic/ir/basic_block.h"
 #include "dynarmic/ir/ir_emitter.h"
 #include "dynarmic/ir/microinstruction.h"
@@ -212,6 +214,80 @@ void PolyfillVectorMultiplyWiden(IR::IREmitter& ir, IR::Inst& inst) {
     inst.ReplaceUsesWith(result);
 }
 
+/// The half precision numbers of the lower half as single precision ones, which have each of them exactly. A signaling
+/// NaN stays one, for the operation to process: a conversion makes a quiet NaN of it, which ranks lower than others.
+IR::U128 WidenHalf(IR::IREmitter& ir, const IR::U128& a, bool fpcr_controlled) {
+    const IR::U128 converted = ir.FPVectorFromHalf(32, a, FP::RoundingMode::ToNearest_TieEven, fpcr_controlled);
+
+    const IR::U128 bits = ir.VectorSignExtend(16, a);
+    const IR::U128 magnitude = ir.VectorAnd(bits, ir.VectorBroadcast(32, ir.Imm32(0x7fff)));
+    const IR::U128 is_nan = ir.VectorGreaterSigned(32, magnitude, ir.VectorBroadcast(32, ir.Imm32(0x7c00)));
+    const IR::U128 nan = ir.VectorOr(ir.VectorLogicalShiftLeft(32, bits, 13), ir.VectorBroadcast(32, ir.Imm32(0x7f800000)));
+
+    return ir.VectorOr(ir.VectorAnd(nan, is_nan), ir.VectorAndNot(converted, is_nan));
+}
+
+/// Calls fn with each half of the operands in single precision, and puts together the lower halves of what it returns
+template<typename Fn, typename... Operands>
+IR::U128 PolyfillByHalves(IR::IREmitter& ir, Fn fn, const Operands&... operands) {
+    const IR::U128 lower = fn(operands...);
+    const IR::U128 upper = fn(ir.VectorRotateWholeVectorRight(operands, 64)...);
+    return ir.VectorInterleaveLower(64, lower, upper);
+}
+
+/// Only the A64 front end has operations on half precision
+FP::RoundingMode GuestRoundingMode(IR::Block& block, bool fpcr_controlled) {
+    return fpcr_controlled ? A64::LocationDescriptor{block.Location()}.FPCR().RMode() : FP::RoundingMode::ToNearest_TieEven;
+}
+
+using HalfThreeOp = IR::U128 (IR::IREmitter::*)(size_t, const IR::U128&, const IR::U128&, bool);
+
+/// Rounding the result of single precision again does not change it for these: it has more than twice the bits
+void PolyfillHalfArithmetic(IR::IREmitter& ir, IR::Inst& inst, HalfThreeOp fn) {
+    const bool fpcr_controlled = inst.GetArg(2).GetU1();
+    const FP::RoundingMode rounding = GuestRoundingMode(ir.block, fpcr_controlled);
+    const auto half = [&](const IR::U128& a, const IR::U128& b) {
+        const IR::U128 result = (ir.*fn)(32, WidenHalf(ir, a, fpcr_controlled), WidenHalf(ir, b, fpcr_controlled), fpcr_controlled);
+        return ir.FPVectorToHalf(32, result, rounding, fpcr_controlled);
+    };
+
+    inst.ReplaceUsesWith(PolyfillByHalves(ir, half, (IR::U128)inst.GetArg(0), (IR::U128)inst.GetArg(1)));
+}
+
+void PolyfillHalfComparison(IR::IREmitter& ir, IR::Inst& inst, HalfThreeOp fn) {
+    const bool fpcr_controlled = inst.GetArg(2).GetU1();
+    const auto half = [&](const IR::U128& a, const IR::U128& b) {
+        return ir.VectorNarrow(32, (ir.*fn)(32, WidenHalf(ir, a, fpcr_controlled), WidenHalf(ir, b, fpcr_controlled), fpcr_controlled));
+    };
+
+    inst.ReplaceUsesWith(PolyfillByHalves(ir, half, (IR::U128)inst.GetArg(0), (IR::U128)inst.GetArg(1)));
+}
+
+void PolyfillHalfSqrt(IR::IREmitter& ir, IR::Inst& inst) {
+    const bool fpcr_controlled = inst.GetArg(1).GetU1();
+    const FP::RoundingMode rounding = GuestRoundingMode(ir.block, fpcr_controlled);
+    const auto half = [&](const IR::U128& a) {
+        return ir.FPVectorToHalf(32, ir.FPVectorSqrt(32, WidenHalf(ir, a, fpcr_controlled), fpcr_controlled), rounding, fpcr_controlled);
+    };
+
+    inst.ReplaceUsesWith(PolyfillByHalves(ir, half, (IR::U128)inst.GetArg(0)));
+}
+
+/// Single precision has each number of 16 bits exactly
+template<bool is_signed>
+void PolyfillHalfFromFixed(IR::IREmitter& ir, IR::Inst& inst) {
+    const size_t fbits = inst.GetArg(1).GetU8();
+    const auto rounding = static_cast<FP::RoundingMode>(inst.GetArg(2).GetU8());
+    const bool fpcr_controlled = inst.GetArg(3).GetU1();
+    const auto half = [&](const IR::U128& a) {
+        const IR::U128 single = is_signed ? ir.FPVectorFromSignedFixed(32, ir.VectorSignExtend(16, a), fbits, rounding, fpcr_controlled)
+                                          : ir.FPVectorFromUnsignedFixed(32, ir.VectorZeroExtend(16, a), fbits, rounding, fpcr_controlled);
+        return ir.FPVectorToHalf(32, single, rounding, fpcr_controlled);
+    };
+
+    inst.ReplaceUsesWith(PolyfillByHalves(ir, half, (IR::U128)inst.GetArg(0)));
+}
+
 }  // namespace
 
 void PolyfillPass(IR::Block& block, const PolyfillOptions& polyfill) {
@@ -225,6 +301,81 @@ void PolyfillPass(IR::Block& block, const PolyfillOptions& polyfill) {
         ir.SetInsertionPointBefore(&inst);
 
         switch (inst.GetOpcode()) {
+        case IR::Opcode::FPVectorAdd16:
+            if (polyfill.half_precision) {
+                PolyfillHalfArithmetic(ir, inst, &IR::IREmitter::FPVectorAdd);
+            }
+            break;
+        case IR::Opcode::FPVectorDiv16:
+            if (polyfill.half_precision) {
+                PolyfillHalfArithmetic(ir, inst, &IR::IREmitter::FPVectorDiv);
+            }
+            break;
+        case IR::Opcode::FPVectorMax16:
+            if (polyfill.half_precision) {
+                PolyfillHalfArithmetic(ir, inst, &IR::IREmitter::FPVectorMax);
+            }
+            break;
+        case IR::Opcode::FPVectorMaxNumeric16:
+            if (polyfill.half_precision) {
+                PolyfillHalfArithmetic(ir, inst, &IR::IREmitter::FPVectorMaxNumeric);
+            }
+            break;
+        case IR::Opcode::FPVectorMin16:
+            if (polyfill.half_precision) {
+                PolyfillHalfArithmetic(ir, inst, &IR::IREmitter::FPVectorMin);
+            }
+            break;
+        case IR::Opcode::FPVectorMinNumeric16:
+            if (polyfill.half_precision) {
+                PolyfillHalfArithmetic(ir, inst, &IR::IREmitter::FPVectorMinNumeric);
+            }
+            break;
+        case IR::Opcode::FPVectorMul16:
+            if (polyfill.half_precision) {
+                PolyfillHalfArithmetic(ir, inst, &IR::IREmitter::FPVectorMul);
+            }
+            break;
+        case IR::Opcode::FPVectorMulX16:
+            if (polyfill.half_precision) {
+                PolyfillHalfArithmetic(ir, inst, &IR::IREmitter::FPVectorMulX);
+            }
+            break;
+        case IR::Opcode::FPVectorSub16:
+            if (polyfill.half_precision) {
+                PolyfillHalfArithmetic(ir, inst, &IR::IREmitter::FPVectorSub);
+            }
+            break;
+        case IR::Opcode::FPVectorEqual16:
+            if (polyfill.half_precision) {
+                PolyfillHalfComparison(ir, inst, &IR::IREmitter::FPVectorEqual);
+            }
+            break;
+        case IR::Opcode::FPVectorGreater16:
+            if (polyfill.half_precision) {
+                PolyfillHalfComparison(ir, inst, &IR::IREmitter::FPVectorGreater);
+            }
+            break;
+        case IR::Opcode::FPVectorGreaterEqual16:
+            if (polyfill.half_precision) {
+                PolyfillHalfComparison(ir, inst, &IR::IREmitter::FPVectorGreaterEqual);
+            }
+            break;
+        case IR::Opcode::FPVectorSqrt16:
+            if (polyfill.half_precision) {
+                PolyfillHalfSqrt(ir, inst);
+            }
+            break;
+        case IR::Opcode::FPVectorFromSignedFixed16:
+            if (polyfill.half_precision) {
+                PolyfillHalfFromFixed<true>(ir, inst);
+            }
+            break;
+        case IR::Opcode::FPVectorFromUnsignedFixed16:
+            if (polyfill.half_precision) {
+                PolyfillHalfFromFixed<false>(ir, inst);
+            }
+            break;
         case IR::Opcode::SHA1FixedRotate:
             if (polyfill.sha1) {
                 PolyfillSHA1FixedRotate(ir, inst);

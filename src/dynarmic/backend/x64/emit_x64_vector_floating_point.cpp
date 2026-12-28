@@ -610,12 +610,20 @@ void EmitX64::EmitFPVectorAbs64(EmitContext& ctx, IR::Inst* inst) {
     FPVectorAbs<64>(code, ctx, inst);
 }
 
+void EmitX64::EmitFPVectorAdd16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorAdd16");
+}
+
 void EmitX64::EmitFPVectorAdd32(EmitContext& ctx, IR::Inst* inst) {
     EmitThreeOpVectorOperation<32, DefaultIndexer>(code, ctx, inst, &Xbyak::CodeGenerator::addps);
 }
 
 void EmitX64::EmitFPVectorAdd64(EmitContext& ctx, IR::Inst* inst) {
     EmitThreeOpVectorOperation<64, DefaultIndexer>(code, ctx, inst, &Xbyak::CodeGenerator::addpd);
+}
+
+void EmitX64::EmitFPVectorDiv16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorDiv16");
 }
 
 void EmitX64::EmitFPVectorDiv32(EmitContext& ctx, IR::Inst* inst) {
@@ -626,12 +634,8 @@ void EmitX64::EmitFPVectorDiv64(EmitContext& ctx, IR::Inst* inst) {
     EmitThreeOpVectorOperation<64, DefaultIndexer>(code, ctx, inst, &Xbyak::CodeGenerator::divpd);
 }
 
-void EmitX64::EmitFPVectorEqual16(EmitContext& ctx, IR::Inst* inst) {
-    EmitThreeOpFallback(code, ctx, inst, [](VectorArray<u16>& result, const VectorArray<u16>& op1, const VectorArray<u16>& op2, FP::FPCR fpcr, FP::FPSR& fpsr) {
-        for (size_t i = 0; i < result.size(); i++) {
-            result[i] = FP::FPCompareEQ(op1[i], op2[i], fpcr, fpsr) ? 0xFFFF : 0;
-        }
-    });
+void EmitX64::EmitFPVectorEqual16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorEqual16");
 }
 
 void EmitX64::EmitFPVectorEqual32(EmitContext& ctx, IR::Inst* inst) {
@@ -704,6 +708,10 @@ void EmitX64::EmitFPVectorFromHalf32(EmitContext& ctx, IR::Inst* inst) {
     EmitTwoOpFallback<2>(code, ctx, inst, lut.at(std::make_tuple(rounding_mode)));
 }
 
+void EmitX64::EmitFPVectorFromSignedFixed16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorFromSignedFixed16");
+}
+
 void EmitX64::EmitFPVectorFromSignedFixed32(EmitContext& ctx, IR::Inst* inst) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
     const Xbyak::Xmm xmm = ctx.reg_alloc.UseScratchXmm(args[0]);
@@ -771,6 +779,10 @@ void EmitX64::EmitFPVectorFromSignedFixed64(EmitContext& ctx, IR::Inst* inst) {
     });
 
     ctx.reg_alloc.DefineValue(inst, xmm);
+}
+
+void EmitX64::EmitFPVectorFromUnsignedFixed16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorFromUnsignedFixed16");
 }
 
 void EmitX64::EmitFPVectorFromUnsignedFixed32(EmitContext& ctx, IR::Inst* inst) {
@@ -890,6 +902,10 @@ void EmitX64::EmitFPVectorFromUnsignedFixed64(EmitContext& ctx, IR::Inst* inst) 
     ctx.reg_alloc.DefineValue(inst, xmm);
 }
 
+void EmitX64::EmitFPVectorGreater16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorGreater16");
+}
+
 void EmitX64::EmitFPVectorGreater32(EmitContext& ctx, IR::Inst* inst) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
     const bool fpcr_controlled = args[2].GetImmediateU1();
@@ -916,6 +932,10 @@ void EmitX64::EmitFPVectorGreater64(EmitContext& ctx, IR::Inst* inst) {
     });
 
     ctx.reg_alloc.DefineValue(inst, b);
+}
+
+void EmitX64::EmitFPVectorGreaterEqual16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorGreaterEqual16");
 }
 
 void EmitX64::EmitFPVectorGreaterEqual32(EmitContext& ctx, IR::Inst* inst) {
@@ -1243,12 +1263,20 @@ static void EmitFPVectorMinMaxNumeric(BlockOfCode& code, EmitContext& ctx, IR::I
     ctx.reg_alloc.DefineValue(inst, result);
 }
 
+void EmitX64::EmitFPVectorMax16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorMax16");
+}
+
 void EmitX64::EmitFPVectorMax32(EmitContext& ctx, IR::Inst* inst) {
     EmitFPVectorMinMax<32, true>(code, ctx, inst);
 }
 
 void EmitX64::EmitFPVectorMax64(EmitContext& ctx, IR::Inst* inst) {
     EmitFPVectorMinMax<64, true>(code, ctx, inst);
+}
+
+void EmitX64::EmitFPVectorMaxNumeric16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorMaxNumeric16");
 }
 
 void EmitX64::EmitFPVectorMaxNumeric32(EmitContext& ctx, IR::Inst* inst) {
@@ -1259,6 +1287,10 @@ void EmitX64::EmitFPVectorMaxNumeric64(EmitContext& ctx, IR::Inst* inst) {
     EmitFPVectorMinMaxNumeric<64, true>(code, ctx, inst);
 }
 
+void EmitX64::EmitFPVectorMin16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorMin16");
+}
+
 void EmitX64::EmitFPVectorMin32(EmitContext& ctx, IR::Inst* inst) {
     EmitFPVectorMinMax<32, false>(code, ctx, inst);
 }
@@ -1267,12 +1299,20 @@ void EmitX64::EmitFPVectorMin64(EmitContext& ctx, IR::Inst* inst) {
     EmitFPVectorMinMax<64, false>(code, ctx, inst);
 }
 
+void EmitX64::EmitFPVectorMinNumeric16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorMinNumeric16");
+}
+
 void EmitX64::EmitFPVectorMinNumeric32(EmitContext& ctx, IR::Inst* inst) {
     EmitFPVectorMinMaxNumeric<32, false>(code, ctx, inst);
 }
 
 void EmitX64::EmitFPVectorMinNumeric64(EmitContext& ctx, IR::Inst* inst) {
     EmitFPVectorMinMaxNumeric<64, false>(code, ctx, inst);
+}
+
+void EmitX64::EmitFPVectorMul16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorMul16");
 }
 
 void EmitX64::EmitFPVectorMul32(EmitContext& ctx, IR::Inst* inst) {
@@ -1475,6 +1515,10 @@ static void EmitFPVectorMulX(BlockOfCode& code, EmitContext& ctx, IR::Inst* inst
     HandleNaNs<fsize, 2>(code, ctx, fpcr_controlled, {result, xmm_a, xmm_b}, nan_mask, nan_handler);
 
     ctx.reg_alloc.DefineValue(inst, result);
+}
+
+void EmitX64::EmitFPVectorMulX16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorMulX16");
 }
 
 void EmitX64::EmitFPVectorMulX32(EmitContext& ctx, IR::Inst* inst) {
@@ -1942,6 +1986,10 @@ void EmitX64::EmitFPVectorRSqrtStepFused64(EmitContext& ctx, IR::Inst* inst) {
     EmitRSqrtStepFused<64>(code, ctx, inst);
 }
 
+void EmitX64::EmitFPVectorSqrt16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorSqrt16");
+}
+
 void EmitX64::EmitFPVectorSqrt32(EmitContext& ctx, IR::Inst* inst) {
     EmitTwoOpVectorOperation<32, DefaultIndexer>(code, ctx, inst, [this](const Xbyak::Xmm& result, const Xbyak::Xmm& operand) {
         code.sqrtps(result, operand);
@@ -1952,6 +2000,10 @@ void EmitX64::EmitFPVectorSqrt64(EmitContext& ctx, IR::Inst* inst) {
     EmitTwoOpVectorOperation<64, DefaultIndexer>(code, ctx, inst, [this](const Xbyak::Xmm& result, const Xbyak::Xmm& operand) {
         code.sqrtpd(result, operand);
     });
+}
+
+void EmitX64::EmitFPVectorSub16(EmitContext&, IR::Inst*) {
+    ASSERT_FALSE("Unexpected FPVectorSub16");
 }
 
 void EmitX64::EmitFPVectorSub32(EmitContext& ctx, IR::Inst* inst) {

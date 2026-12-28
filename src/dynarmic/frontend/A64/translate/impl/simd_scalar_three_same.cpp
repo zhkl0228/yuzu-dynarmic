@@ -306,34 +306,12 @@ bool TranslatorVisitor::FMULX_vec_2(bool sz, Vec Vm, Vec Vn, Vec Vd) {
     return true;
 }
 
-bool TranslatorVisitor::FRECPS_1(Vec Vm, Vec Vn, Vec Vd) {
-    const size_t esize = 16;
-
-    const IR::U16 operand1 = V_scalar(esize, Vn);
-    const IR::U16 operand2 = V_scalar(esize, Vm);
-    const IR::U16 result = ir.FPRecipStepFused(operand1, operand2);
-
-    V_scalar(esize, Vd, result);
-    return true;
-}
-
 bool TranslatorVisitor::FRECPS_2(bool sz, Vec Vm, Vec Vn, Vec Vd) {
     const size_t esize = sz ? 64 : 32;
 
     const IR::U32U64 operand1 = V_scalar(esize, Vn);
     const IR::U32U64 operand2 = V_scalar(esize, Vm);
     const IR::U32U64 result = ir.FPRecipStepFused(operand1, operand2);
-
-    V_scalar(esize, Vd, result);
-    return true;
-}
-
-bool TranslatorVisitor::FRSQRTS_1(Vec Vm, Vec Vn, Vec Vd) {
-    const size_t esize = 16;
-
-    const IR::U16 operand1 = V_scalar(esize, Vn);
-    const IR::U16 operand2 = V_scalar(esize, Vm);
-    const IR::U16 result = ir.FPRSqrtStepFused(operand1, operand2);
 
     V_scalar(esize, Vd, result);
     return true;
@@ -356,15 +334,6 @@ bool TranslatorVisitor::FACGE_2(bool sz, Vec Vm, Vec Vn, Vec Vd) {
 
 bool TranslatorVisitor::FACGT_2(bool sz, Vec Vm, Vec Vn, Vec Vd) {
     return ScalarFPCompareRegister(*this, sz, Vm, Vn, Vd, FPComparisonType::AbsoluteGT);
-}
-
-bool TranslatorVisitor::FCMEQ_reg_1(Vec Vm, Vec Vn, Vec Vd) {
-    const IR::U128 lhs = V(128, Vn);
-    const IR::U128 rhs = V(128, Vm);
-    const IR::U128 result = ir.FPVectorEqual(16, lhs, rhs);
-
-    V_scalar(16, Vd, ir.VectorGetElement(16, result, 0));
-    return true;
 }
 
 bool TranslatorVisitor::FCMEQ_reg_2(bool sz, Vec Vm, Vec Vn, Vec Vd) {

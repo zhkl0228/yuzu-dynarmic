@@ -11,14 +11,19 @@ namespace Dynarmic::A64 {
 bool TranslatorVisitor::SCVTF_float_int(bool sf, Imm<2> type, Reg Rn, Vec Vd) {
     const size_t intsize = sf ? 64 : 32;
     const auto fltsize = FPGetDataSize(type);
-    if (!fltsize || *fltsize == 16) {
+    if (!fltsize) {
         return UnallocatedEncoding();
     }
 
     const IR::U32U64 intval = X(intsize, Rn);
     IR::U32U64 fltval;
 
-    if (*fltsize == 32) {
+    if (*fltsize == 16) {
+        // Double precision has each word exactly, and the doublewords that it rounds are too large for half precision
+        const auto rounding_mode = ir.current_location->FPCR().RMode();
+        V_scalar(16, Vd, ir.FPDoubleToHalf(ir.FPSignedFixedToDouble(intval, 0, rounding_mode), rounding_mode));
+        return true;
+    } else if (*fltsize == 32) {
         fltval = ir.FPSignedFixedToSingle(intval, 0, ir.current_location->FPCR().RMode());
     } else if (*fltsize == 64) {
         fltval = ir.FPSignedFixedToDouble(intval, 0, ir.current_location->FPCR().RMode());
@@ -34,14 +39,19 @@ bool TranslatorVisitor::SCVTF_float_int(bool sf, Imm<2> type, Reg Rn, Vec Vd) {
 bool TranslatorVisitor::UCVTF_float_int(bool sf, Imm<2> type, Reg Rn, Vec Vd) {
     const size_t intsize = sf ? 64 : 32;
     const auto fltsize = FPGetDataSize(type);
-    if (!fltsize || *fltsize == 16) {
+    if (!fltsize) {
         return UnallocatedEncoding();
     }
 
     const IR::U32U64 intval = X(intsize, Rn);
     IR::U32U64 fltval;
 
-    if (*fltsize == 32) {
+    if (*fltsize == 16) {
+        // Double precision has each word exactly, and the doublewords that it rounds are too large for half precision
+        const auto rounding_mode = ir.current_location->FPCR().RMode();
+        V_scalar(16, Vd, ir.FPDoubleToHalf(ir.FPUnsignedFixedToDouble(intval, 0, rounding_mode), rounding_mode));
+        return true;
+    } else if (*fltsize == 32) {
         fltval = ir.FPUnsignedFixedToSingle(intval, 0, ir.current_location->FPCR().RMode());
     } else if (*fltsize == 64) {
         fltval = ir.FPUnsignedFixedToDouble(intval, 0, ir.current_location->FPCR().RMode());
@@ -119,7 +129,7 @@ static bool FloaingPointConvertSignedInteger(TranslatorVisitor& v, bool sf, Imm<
         return v.UnallocatedEncoding();
     }
 
-    const IR::U16U32U64 fltval = v.V_scalar(*fltsize, Vn);
+    const IR::U32U64 fltval = v.V_single_or_double(*fltsize, Vn);
     IR::U32U64 intval;
 
     if (intsize == 32) {
@@ -141,7 +151,7 @@ static bool FloaingPointConvertUnsignedInteger(TranslatorVisitor& v, bool sf, Im
         return v.UnallocatedEncoding();
     }
 
-    const IR::U16U32U64 fltval = v.V_scalar(*fltsize, Vn);
+    const IR::U32U64 fltval = v.V_single_or_double(*fltsize, Vn);
     IR::U32U64 intval;
 
     if (intsize == 32) {

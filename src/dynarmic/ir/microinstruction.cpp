@@ -360,26 +360,39 @@ bool Inst::ReadsFromAndWritesToFPSRCumulativeExceptionBits() const {
     case Opcode::FPFixedS32ToDouble:
     case Opcode::FPFixedS64ToDouble:
     case Opcode::FPFixedS64ToSingle:
+    case Opcode::FPVectorAdd16:
     case Opcode::FPVectorAdd32:
     case Opcode::FPVectorAdd64:
+    case Opcode::FPVectorDiv16:
     case Opcode::FPVectorDiv32:
     case Opcode::FPVectorDiv64:
     case Opcode::FPVectorEqual16:
     case Opcode::FPVectorEqual32:
     case Opcode::FPVectorEqual64:
+    case Opcode::FPVectorFromHalf32:
+    case Opcode::FPVectorFromSignedFixed16:
     case Opcode::FPVectorFromSignedFixed32:
     case Opcode::FPVectorFromSignedFixed64:
+    case Opcode::FPVectorFromUnsignedFixed16:
     case Opcode::FPVectorFromUnsignedFixed32:
     case Opcode::FPVectorFromUnsignedFixed64:
+    case Opcode::FPVectorGreater16:
     case Opcode::FPVectorGreater32:
     case Opcode::FPVectorGreater64:
+    case Opcode::FPVectorGreaterEqual16:
     case Opcode::FPVectorGreaterEqual32:
     case Opcode::FPVectorGreaterEqual64:
+    case Opcode::FPVectorMax16:
+    case Opcode::FPVectorMaxNumeric16:
+    case Opcode::FPVectorMin16:
+    case Opcode::FPVectorMinNumeric16:
+    case Opcode::FPVectorMul16:
     case Opcode::FPVectorMul32:
     case Opcode::FPVectorMul64:
     case Opcode::FPVectorMulAdd16:
     case Opcode::FPVectorMulAdd32:
     case Opcode::FPVectorMulAdd64:
+    case Opcode::FPVectorMulX16:
     case Opcode::FPVectorPairedAddLower32:
     case Opcode::FPVectorPairedAddLower64:
     case Opcode::FPVectorPairedAdd32:
@@ -399,10 +412,13 @@ bool Inst::ReadsFromAndWritesToFPSRCumulativeExceptionBits() const {
     case Opcode::FPVectorRSqrtStepFused16:
     case Opcode::FPVectorRSqrtStepFused32:
     case Opcode::FPVectorRSqrtStepFused64:
+    case Opcode::FPVectorSqrt16:
     case Opcode::FPVectorSqrt32:
     case Opcode::FPVectorSqrt64:
+    case Opcode::FPVectorSub16:
     case Opcode::FPVectorSub32:
     case Opcode::FPVectorSub64:
+    case Opcode::FPVectorToHalf32:
     case Opcode::FPVectorToSignedFixed16:
     case Opcode::FPVectorToSignedFixed32:
     case Opcode::FPVectorToSignedFixed64:

@@ -136,17 +136,6 @@ bool FloatRoundToIntegral(TranslatorVisitor& v, bool Q, bool sz, Vec Vn, Vec Vd,
     return true;
 }
 
-bool FloatRoundToIntegralHalfPrecision(TranslatorVisitor& v, bool Q, Vec Vn, Vec Vd, FP::RoundingMode rounding_mode, bool exact) {
-    const size_t datasize = Q ? 128 : 64;
-    const size_t esize = 16;
-
-    const IR::U128 operand = v.V(datasize, Vn);
-    const IR::U128 result = v.ir.FPVectorRoundInt(esize, operand, rounding_mode, exact);
-
-    v.V(datasize, Vd, result);
-    return true;
-}
-
 bool SaturatedNarrow(TranslatorVisitor& v, bool Q, Imm<2> size, Vec Vn, Vec Vd, IR::U128 (IR::IREmitter::*fn)(size_t, const IR::U128&)) {
     if (size == 0b11) {
         return v.ReservedValue();
@@ -303,17 +292,6 @@ bool TranslatorVisitor::XTN(bool Q, Imm<2> size, Vec Vn, Vec Vd) {
     return true;
 }
 
-bool TranslatorVisitor::FABS_1(bool Q, Vec Vn, Vec Vd) {
-    const size_t datasize = Q ? 128 : 64;
-    const size_t esize = 16;
-
-    const IR::U128 operand = V(datasize, Vn);
-    const IR::U128 result = ir.FPVectorAbs(esize, operand);
-
-    V(datasize, Vd, result);
-    return true;
-}
-
 bool TranslatorVisitor::FABS_2(bool Q, bool sz, Vec Vn, Vec Vd) {
     if (sz && !Q) {
         return ReservedValue();
@@ -324,17 +302,6 @@ bool TranslatorVisitor::FABS_2(bool Q, bool sz, Vec Vn, Vec Vd) {
 
     const IR::U128 operand = V(datasize, Vn);
     const IR::U128 result = ir.FPVectorAbs(esize, operand);
-
-    V(datasize, Vd, result);
-    return true;
-}
-
-bool TranslatorVisitor::FCMEQ_zero_3(bool Q, Vec Vn, Vec Vd) {
-    const size_t datasize = Q ? 128 : 64;
-
-    const IR::U128 operand = V(datasize, Vn);
-    const IR::U128 zero = ir.ZeroVector();
-    const IR::U128 result = ir.FPVectorEqual(16, operand, zero);
 
     V(datasize, Vd, result);
     return true;
@@ -470,71 +437,32 @@ bool TranslatorVisitor::FCVTZU_int_4(bool Q, bool sz, Vec Vn, Vec Vd) {
     return FloatConvertToInteger(*this, Q, sz, Vn, Vd, Signedness::Unsigned, FP::RoundingMode::TowardsZero);
 }
 
-bool TranslatorVisitor::FRINTN_1(bool Q, Vec Vn, Vec Vd) {
-    return FloatRoundToIntegralHalfPrecision(*this, Q, Vn, Vd, FP::RoundingMode::ToNearest_TieEven, false);
-}
-
 bool TranslatorVisitor::FRINTN_2(bool Q, bool sz, Vec Vn, Vec Vd) {
     return FloatRoundToIntegral(*this, Q, sz, Vn, Vd, FP::RoundingMode::ToNearest_TieEven, false);
-}
-
-bool TranslatorVisitor::FRINTM_1(bool Q, Vec Vn, Vec Vd) {
-    return FloatRoundToIntegralHalfPrecision(*this, Q, Vn, Vd, FP::RoundingMode::TowardsMinusInfinity, false);
 }
 
 bool TranslatorVisitor::FRINTM_2(bool Q, bool sz, Vec Vn, Vec Vd) {
     return FloatRoundToIntegral(*this, Q, sz, Vn, Vd, FP::RoundingMode::TowardsMinusInfinity, false);
 }
 
-bool TranslatorVisitor::FRINTP_1(bool Q, Vec Vn, Vec Vd) {
-    return FloatRoundToIntegralHalfPrecision(*this, Q, Vn, Vd, FP::RoundingMode::TowardsPlusInfinity, false);
-}
-
 bool TranslatorVisitor::FRINTP_2(bool Q, bool sz, Vec Vn, Vec Vd) {
     return FloatRoundToIntegral(*this, Q, sz, Vn, Vd, FP::RoundingMode::TowardsPlusInfinity, false);
-}
-
-bool TranslatorVisitor::FRINTZ_1(bool Q, Vec Vn, Vec Vd) {
-    return FloatRoundToIntegralHalfPrecision(*this, Q, Vn, Vd, FP::RoundingMode::TowardsZero, false);
 }
 
 bool TranslatorVisitor::FRINTZ_2(bool Q, bool sz, Vec Vn, Vec Vd) {
     return FloatRoundToIntegral(*this, Q, sz, Vn, Vd, FP::RoundingMode::TowardsZero, false);
 }
 
-bool TranslatorVisitor::FRINTA_1(bool Q, Vec Vn, Vec Vd) {
-    return FloatRoundToIntegralHalfPrecision(*this, Q, Vn, Vd, FP::RoundingMode::ToNearest_TieAwayFromZero, false);
-}
-
 bool TranslatorVisitor::FRINTA_2(bool Q, bool sz, Vec Vn, Vec Vd) {
     return FloatRoundToIntegral(*this, Q, sz, Vn, Vd, FP::RoundingMode::ToNearest_TieAwayFromZero, false);
-}
-
-bool TranslatorVisitor::FRINTX_1(bool Q, Vec Vn, Vec Vd) {
-    return FloatRoundToIntegralHalfPrecision(*this, Q, Vn, Vd, ir.current_location->FPCR().RMode(), true);
 }
 
 bool TranslatorVisitor::FRINTX_2(bool Q, bool sz, Vec Vn, Vec Vd) {
     return FloatRoundToIntegral(*this, Q, sz, Vn, Vd, ir.current_location->FPCR().RMode(), true);
 }
 
-bool TranslatorVisitor::FRINTI_1(bool Q, Vec Vn, Vec Vd) {
-    return FloatRoundToIntegralHalfPrecision(*this, Q, Vn, Vd, ir.current_location->FPCR().RMode(), false);
-}
-
 bool TranslatorVisitor::FRINTI_2(bool Q, bool sz, Vec Vn, Vec Vd) {
     return FloatRoundToIntegral(*this, Q, sz, Vn, Vd, ir.current_location->FPCR().RMode(), false);
-}
-
-bool TranslatorVisitor::FRECPE_3(bool Q, Vec Vn, Vec Vd) {
-    const size_t datasize = Q ? 128 : 64;
-    const size_t esize = 16;
-
-    const IR::U128 operand = V(datasize, Vn);
-    const IR::U128 result = ir.FPVectorRecipEstimate(esize, operand);
-
-    V(datasize, Vd, result);
-    return true;
 }
 
 bool TranslatorVisitor::FRECPE_4(bool Q, bool sz, Vec Vn, Vec Vd) {
@@ -545,7 +473,7 @@ bool TranslatorVisitor::FRECPE_4(bool Q, bool sz, Vec Vn, Vec Vd) {
     const size_t datasize = Q ? 128 : 64;
     const size_t esize = sz ? 64 : 32;
 
-    const IR::U128 operand = V(datasize, Vn);
+    const IR::U128 operand = V_repeated(datasize, Vn);
     const IR::U128 result = ir.FPVectorRecipEstimate(esize, operand);
 
     V(datasize, Vd, result);
@@ -567,17 +495,6 @@ bool TranslatorVisitor::FSQRT_2(bool Q, bool sz, Vec Vn, Vec Vd) {
     return true;
 }
 
-bool TranslatorVisitor::FRSQRTE_3(bool Q, Vec Vn, Vec Vd) {
-    const size_t datasize = Q ? 128 : 64;
-    const size_t esize = 16;
-
-    const IR::U128 operand = V(datasize, Vn);
-    const IR::U128 result = ir.FPVectorRSqrtEstimate(esize, operand);
-
-    V(datasize, Vd, result);
-    return true;
-}
-
 bool TranslatorVisitor::FRSQRTE_4(bool Q, bool sz, Vec Vn, Vec Vd) {
     if (sz && !Q) {
         return ReservedValue();
@@ -586,19 +503,8 @@ bool TranslatorVisitor::FRSQRTE_4(bool Q, bool sz, Vec Vn, Vec Vd) {
     const size_t datasize = Q ? 128 : 64;
     const size_t esize = sz ? 64 : 32;
 
-    const IR::U128 operand = V(datasize, Vn);
+    const IR::U128 operand = V_repeated(datasize, Vn);
     const IR::U128 result = ir.FPVectorRSqrtEstimate(esize, operand);
-
-    V(datasize, Vd, result);
-    return true;
-}
-
-bool TranslatorVisitor::FNEG_1(bool Q, Vec Vn, Vec Vd) {
-    const size_t datasize = Q ? 128 : 64;
-
-    const IR::U128 operand = V(datasize, Vn);
-    const IR::U128 mask = ir.VectorBroadcast(64, I(64, 0x8000800080008000));
-    const IR::U128 result = ir.VectorEor(operand, mask);
 
     V(datasize, Vd, result);
     return true;

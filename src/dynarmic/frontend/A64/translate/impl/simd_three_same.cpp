@@ -677,19 +677,6 @@ bool TranslatorVisitor::FADD_2(bool Q, bool sz, Vec Vm, Vec Vn, Vec Vd) {
     return true;
 }
 
-bool TranslatorVisitor::FMLA_vec_1(bool Q, Vec Vm, Vec Vn, Vec Vd) {
-    const size_t datasize = Q ? 128 : 64;
-    const size_t esize = 16;
-
-    const IR::U128 operand1 = V(datasize, Vn);
-    const IR::U128 operand2 = V(datasize, Vm);
-    const IR::U128 operand3 = V(datasize, Vd);
-    const IR::U128 result = ir.FPVectorMulAdd(esize, operand3, operand1, operand2);
-
-    V(datasize, Vd, result);
-    return true;
-}
-
 bool TranslatorVisitor::FMLA_vec_2(bool Q, bool sz, Vec Vm, Vec Vn, Vec Vd) {
     if (sz && !Q) {
         return ReservedValue();
@@ -707,19 +694,6 @@ bool TranslatorVisitor::FMLA_vec_2(bool Q, bool sz, Vec Vm, Vec Vn, Vec Vd) {
     return true;
 }
 
-bool TranslatorVisitor::FMLS_vec_1(bool Q, Vec Vm, Vec Vn, Vec Vd) {
-    const size_t datasize = Q ? 128 : 64;
-    const size_t esize = 16;
-
-    const IR::U128 operand1 = V(datasize, Vn);
-    const IR::U128 operand2 = V(datasize, Vm);
-    const IR::U128 operand3 = V(datasize, Vd);
-    const IR::U128 result = ir.FPVectorMulAdd(esize, operand3, ir.FPVectorNeg(esize, operand1), operand2);
-
-    V(datasize, Vd, result);
-    return true;
-}
-
 bool TranslatorVisitor::FMLS_vec_2(bool Q, bool sz, Vec Vm, Vec Vn, Vec Vd) {
     if (sz && !Q) {
         return ReservedValue();
@@ -732,17 +706,6 @@ bool TranslatorVisitor::FMLS_vec_2(bool Q, bool sz, Vec Vm, Vec Vn, Vec Vd) {
     const IR::U128 operand2 = V(datasize, Vm);
     const IR::U128 operand3 = V(datasize, Vd);
     const IR::U128 result = ir.FPVectorMulAdd(esize, operand3, ir.FPVectorNeg(esize, operand1), operand2);
-
-    V(datasize, Vd, result);
-    return true;
-}
-
-bool TranslatorVisitor::FCMEQ_reg_3(bool Q, Vec Vm, Vec Vn, Vec Vd) {
-    const size_t datasize = Q ? 128 : 64;
-
-    const IR::U128 lhs = V(datasize, Vn);
-    const IR::U128 rhs = V(datasize, Vm);
-    const IR::U128 result = ir.FPVectorEqual(16, lhs, rhs);
 
     V(datasize, Vd, result);
     return true;
@@ -975,18 +938,6 @@ bool TranslatorVisitor::FSUB_2(bool Q, bool sz, Vec Vm, Vec Vn, Vec Vd) {
     return true;
 }
 
-bool TranslatorVisitor::FRECPS_3(bool Q, Vec Vm, Vec Vn, Vec Vd) {
-    const size_t esize = 16;
-    const size_t datasize = Q ? 128 : 64;
-
-    const IR::U128 operand1 = V(datasize, Vn);
-    const IR::U128 operand2 = V(datasize, Vm);
-    const IR::U128 result = ir.FPVectorRecipStepFused(esize, operand1, operand2);
-
-    V(datasize, Vd, result);
-    return true;
-}
-
 bool TranslatorVisitor::FRECPS_4(bool Q, bool sz, Vec Vm, Vec Vn, Vec Vd) {
     if (sz && !Q) {
         return ReservedValue();
@@ -998,18 +949,6 @@ bool TranslatorVisitor::FRECPS_4(bool Q, bool sz, Vec Vm, Vec Vn, Vec Vd) {
     const IR::U128 operand1 = V(datasize, Vn);
     const IR::U128 operand2 = V(datasize, Vm);
     const IR::U128 result = ir.FPVectorRecipStepFused(esize, operand1, operand2);
-
-    V(datasize, Vd, result);
-    return true;
-}
-
-bool TranslatorVisitor::FRSQRTS_3(bool Q, Vec Vm, Vec Vn, Vec Vd) {
-    const size_t esize = 16;
-    const size_t datasize = Q ? 128 : 64;
-
-    const IR::U128 operand1 = V(datasize, Vn);
-    const IR::U128 operand2 = V(datasize, Vm);
-    const IR::U128 result = ir.FPVectorRSqrtStepFused(esize, operand1, operand2);
 
     V(datasize, Vd, result);
     return true;
@@ -1224,8 +1163,8 @@ bool TranslatorVisitor::FDIV_2(bool Q, bool sz, Vec Vm, Vec Vn, Vec Vd) {
     const size_t esize = sz ? 64 : 32;
     const size_t datasize = Q ? 128 : 64;
 
-    const IR::U128 operand1 = V(datasize, Vn);
-    const IR::U128 operand2 = V(datasize, Vm);
+    const IR::U128 operand1 = V_repeated(datasize, Vn);
+    const IR::U128 operand2 = V_repeated(datasize, Vm);
     IR::U128 result = ir.FPVectorDiv(esize, operand1, operand2);
     if (datasize == 64) {
         result = ir.VectorZeroUpper(result);

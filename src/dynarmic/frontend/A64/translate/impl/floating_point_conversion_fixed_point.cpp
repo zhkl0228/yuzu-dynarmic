@@ -10,7 +10,7 @@ namespace Dynarmic::A64 {
 bool TranslatorVisitor::SCVTF_float_fix(bool sf, Imm<2> type, Imm<6> scale, Reg Rn, Vec Vd) {
     const size_t intsize = sf ? 64 : 32;
     const auto fltsize = FPGetDataSize(type);
-    if (!fltsize || *fltsize == 16) {
+    if (!fltsize) {
         return UnallocatedEncoding();
     }
     if (!sf && !scale.Bit<5>()) {
@@ -20,6 +20,13 @@ bool TranslatorVisitor::SCVTF_float_fix(bool sf, Imm<2> type, Imm<6> scale, Reg 
     const FP::RoundingMode rounding_mode = ir.current_location->FPCR().RMode();
 
     const IR::U32U64 intval = X(intsize, Rn);
+    if (*fltsize == 16) {
+        if (sf) {
+            return InterpretThisInstruction();  // Double precision does not have each doubleword exactly
+        }
+        V_scalar(16, Vd, ir.FPDoubleToHalf(ir.FPSignedFixedToDouble(intval, fracbits, rounding_mode), rounding_mode));
+        return true;
+    }
     const IR::U32U64 fltval = [&]() -> IR::U32U64 {
         switch (*fltsize) {
         case 32:
@@ -37,7 +44,7 @@ bool TranslatorVisitor::SCVTF_float_fix(bool sf, Imm<2> type, Imm<6> scale, Reg 
 bool TranslatorVisitor::UCVTF_float_fix(bool sf, Imm<2> type, Imm<6> scale, Reg Rn, Vec Vd) {
     const size_t intsize = sf ? 64 : 32;
     const auto fltsize = FPGetDataSize(type);
-    if (!fltsize || *fltsize == 16) {
+    if (!fltsize) {
         return UnallocatedEncoding();
     }
     if (!sf && !scale.Bit<5>()) {
@@ -47,6 +54,13 @@ bool TranslatorVisitor::UCVTF_float_fix(bool sf, Imm<2> type, Imm<6> scale, Reg 
     const FP::RoundingMode rounding_mode = ir.current_location->FPCR().RMode();
 
     const IR::U32U64 intval = X(intsize, Rn);
+    if (*fltsize == 16) {
+        if (sf) {
+            return InterpretThisInstruction();  // Double precision does not have each doubleword exactly
+        }
+        V_scalar(16, Vd, ir.FPDoubleToHalf(ir.FPUnsignedFixedToDouble(intval, fracbits, rounding_mode), rounding_mode));
+        return true;
+    }
     const IR::U32U64 fltval = [&]() -> IR::U32U64 {
         switch (*fltsize) {
         case 32:
@@ -72,7 +86,7 @@ bool TranslatorVisitor::FCVTZS_float_fix(bool sf, Imm<2> type, Imm<6> scale, Vec
     }
     const u8 fracbits = 64 - scale.ZeroExtend<u8>();
 
-    const IR::U16U32U64 fltval = V_scalar(*fltsize, Vn);
+    const IR::U32U64 fltval = V_single_or_double(*fltsize, Vn);
     IR::U32U64 intval;
     if (intsize == 32) {
         intval = ir.FPToFixedS32(fltval, fracbits, FP::RoundingMode::TowardsZero);
@@ -97,7 +111,7 @@ bool TranslatorVisitor::FCVTZU_float_fix(bool sf, Imm<2> type, Imm<6> scale, Vec
     }
     const u8 fracbits = 64 - scale.ZeroExtend<u8>();
 
-    const IR::U16U32U64 fltval = V_scalar(*fltsize, Vn);
+    const IR::U32U64 fltval = V_single_or_double(*fltsize, Vn);
     IR::U32U64 intval;
     if (intsize == 32) {
         intval = ir.FPToFixedU32(fltval, fracbits, FP::RoundingMode::TowardsZero);

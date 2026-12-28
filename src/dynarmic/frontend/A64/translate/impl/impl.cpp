@@ -179,6 +179,22 @@ void TranslatorVisitor::V_scalar(size_t bitsize, Vec vec, IR::UAnyU128 value) {
     ir.SetQ(vec, ir.ZeroExtendToQuad(value));
 }
 
+IR::U128 TranslatorVisitor::V_repeated(size_t bitsize, Vec vec) {
+    const IR::U128 value = ir.GetQ(vec);
+    return bitsize == 128 ? value : ir.VectorBroadcastElement(bitsize, value, 0);
+}
+
+void TranslatorVisitor::V_first(size_t bitsize, Vec vec, IR::U128 value) {
+    V_scalar(bitsize, vec, bitsize == 128 ? IR::UAnyU128(value) : IR::UAnyU128(ir.VectorGetElement(bitsize, value, 0)));
+}
+
+IR::U32U64 TranslatorVisitor::V_single_or_double(size_t bitsize, Vec vec) {
+    if (bitsize == 16) {
+        return ir.FPHalfToSingle(V_scalar(16, vec), ir.current_location->FPCR().RMode());
+    }
+    return V_scalar(bitsize, vec);
+}
+
 IR::U128 TranslatorVisitor::Vpart(size_t bitsize, Vec vec, size_t part) {
     ASSERT(part == 0 || part == 1);
     ASSERT(bitsize == 64);

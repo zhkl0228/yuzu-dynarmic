@@ -9,8 +9,14 @@ namespace Dynarmic::A64 {
 
 bool TranslatorVisitor::FCSEL_float(Imm<2> type, Vec Vm, Cond cond, Vec Vn, Vec Vd) {
     const auto datasize = FPGetDataSize(type);
-    if (!datasize || *datasize == 16) {
+    if (!datasize) {
         return UnallocatedEncoding();
+    }
+    if (*datasize == 16) {
+        const IR::U32 half1 = ir.ZeroExtendToWord(V_scalar(16, Vn));
+        const IR::U32 half2 = ir.ZeroExtendToWord(V_scalar(16, Vm));
+        V_scalar(16, Vd, ir.LeastSignificantHalf(ir.ConditionalSelect(cond, half1, half2)));
+        return true;
     }
 
     const IR::U32U64 operand1 = V_scalar(*datasize, Vn);

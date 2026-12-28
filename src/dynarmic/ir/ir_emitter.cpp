@@ -2590,6 +2590,8 @@ U128 IREmitter::FPVectorAbs(size_t esize, const U128& a) {
 
 U128 IREmitter::FPVectorAdd(size_t esize, const U128& a, const U128& b, bool fpcr_controlled) {
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorAdd16, a, b, Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorAdd32, a, b, Imm1(fpcr_controlled));
     case 64:
@@ -2600,6 +2602,8 @@ U128 IREmitter::FPVectorAdd(size_t esize, const U128& a, const U128& b, bool fpc
 
 U128 IREmitter::FPVectorDiv(size_t esize, const U128& a, const U128& b, bool fpcr_controlled) {
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorDiv16, a, b, Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorDiv32, a, b, Imm1(fpcr_controlled));
     case 64:
@@ -2628,6 +2632,8 @@ U128 IREmitter::FPVectorFromHalf(size_t esize, const U128& a, FP::RoundingMode r
 U128 IREmitter::FPVectorFromSignedFixed(size_t esize, const U128& a, size_t fbits, FP::RoundingMode rounding, bool fpcr_controlled) {
     ASSERT(fbits <= esize);
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorFromSignedFixed16, a, Imm8(static_cast<u8>(fbits)), Imm8(static_cast<u8>(rounding)), Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorFromSignedFixed32, a, Imm8(static_cast<u8>(fbits)), Imm8(static_cast<u8>(rounding)), Imm1(fpcr_controlled));
     case 64:
@@ -2639,6 +2645,8 @@ U128 IREmitter::FPVectorFromSignedFixed(size_t esize, const U128& a, size_t fbit
 U128 IREmitter::FPVectorFromUnsignedFixed(size_t esize, const U128& a, size_t fbits, FP::RoundingMode rounding, bool fpcr_controlled) {
     ASSERT(fbits <= esize);
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorFromUnsignedFixed16, a, Imm8(static_cast<u8>(fbits)), Imm8(static_cast<u8>(rounding)), Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorFromUnsignedFixed32, a, Imm8(static_cast<u8>(fbits)), Imm8(static_cast<u8>(rounding)), Imm1(fpcr_controlled));
     case 64:
@@ -2649,6 +2657,8 @@ U128 IREmitter::FPVectorFromUnsignedFixed(size_t esize, const U128& a, size_t fb
 
 U128 IREmitter::FPVectorGreater(size_t esize, const U128& a, const U128& b, bool fpcr_controlled) {
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorGreater16, a, b, Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorGreater32, a, b, Imm1(fpcr_controlled));
     case 64:
@@ -2659,6 +2669,8 @@ U128 IREmitter::FPVectorGreater(size_t esize, const U128& a, const U128& b, bool
 
 U128 IREmitter::FPVectorGreaterEqual(size_t esize, const U128& a, const U128& b, bool fpcr_controlled) {
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorGreaterEqual16, a, b, Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorGreaterEqual32, a, b, Imm1(fpcr_controlled));
     case 64:
@@ -2669,6 +2681,8 @@ U128 IREmitter::FPVectorGreaterEqual(size_t esize, const U128& a, const U128& b,
 
 U128 IREmitter::FPVectorMax(size_t esize, const U128& a, const U128& b, bool fpcr_controlled) {
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorMax16, a, b, Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorMax32, a, b, Imm1(fpcr_controlled));
     case 64:
@@ -2679,6 +2693,8 @@ U128 IREmitter::FPVectorMax(size_t esize, const U128& a, const U128& b, bool fpc
 
 U128 IREmitter::FPVectorMaxNumeric(size_t esize, const U128& a, const U128& b, bool fpcr_controlled) {
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorMaxNumeric16, a, b, Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorMaxNumeric32, a, b, Imm1(fpcr_controlled));
     case 64:
@@ -2689,6 +2705,8 @@ U128 IREmitter::FPVectorMaxNumeric(size_t esize, const U128& a, const U128& b, b
 
 U128 IREmitter::FPVectorMin(size_t esize, const U128& a, const U128& b, bool fpcr_controlled) {
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorMin16, a, b, Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorMin32, a, b, Imm1(fpcr_controlled));
     case 64:
@@ -2699,6 +2717,8 @@ U128 IREmitter::FPVectorMin(size_t esize, const U128& a, const U128& b, bool fpc
 
 U128 IREmitter::FPVectorMinNumeric(size_t esize, const U128& a, const U128& b, bool fpcr_controlled) {
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorMinNumeric16, a, b, Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorMinNumeric32, a, b, Imm1(fpcr_controlled));
     case 64:
@@ -2709,6 +2729,8 @@ U128 IREmitter::FPVectorMinNumeric(size_t esize, const U128& a, const U128& b, b
 
 U128 IREmitter::FPVectorMul(size_t esize, const U128& a, const U128& b, bool fpcr_controlled) {
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorMul16, a, b, Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorMul32, a, b, Imm1(fpcr_controlled));
     case 64:
@@ -2731,6 +2753,8 @@ U128 IREmitter::FPVectorMulAdd(size_t esize, const U128& a, const U128& b, const
 
 U128 IREmitter::FPVectorMulX(size_t esize, const U128& a, const U128& b, bool fpcr_controlled) {
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorMulX16, a, b, Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorMulX32, a, b, Imm1(fpcr_controlled));
     case 64:
@@ -2836,6 +2860,8 @@ U128 IREmitter::FPVectorRSqrtStepFused(size_t esize, const U128& a, const U128& 
 
 U128 IREmitter::FPVectorSqrt(size_t esize, const U128& a, bool fpcr_controlled) {
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorSqrt16, a, Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorSqrt32, a, Imm1(fpcr_controlled));
     case 64:
@@ -2846,6 +2872,8 @@ U128 IREmitter::FPVectorSqrt(size_t esize, const U128& a, bool fpcr_controlled) 
 
 U128 IREmitter::FPVectorSub(size_t esize, const U128& a, const U128& b, bool fpcr_controlled) {
     switch (esize) {
+    case 16:
+        return Inst<U128>(Opcode::FPVectorSub16, a, b, Imm1(fpcr_controlled));
     case 32:
         return Inst<U128>(Opcode::FPVectorSub32, a, b, Imm1(fpcr_controlled));
     case 64:

@@ -10,9 +10,11 @@
 #include "dynarmic/backend/arm64/emit_arm64.h"
 #include "dynarmic/backend/arm64/emit_context.h"
 #include "dynarmic/backend/arm64/fpsr_manager.h"
+#include "dynarmic/backend/arm64/host_feature.h"
 #include "dynarmic/backend/arm64/reg_alloc.h"
 #include "dynarmic/common/fp/fpcr.h"
 #include "dynarmic/common/fp/fpsr.h"
+#include "dynarmic/common/fp/op/FPRecipExponent.h"
 #include "dynarmic/common/fp/op/FPToFixed.h"
 #include "dynarmic/ir/basic_block.h"
 #include "dynarmic/ir/microinstruction.h"
@@ -396,10 +398,23 @@ void EmitIR<IR::Opcode::FPRecipEstimate64>(oaknut::CodeGenerator& code, EmitCont
 
 template<>
 void EmitIR<IR::Opcode::FPRecipExponent16>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    (void)code;
-    (void)ctx;
-    (void)inst;
-    UNIMPLEMENTED();
+    if (HasHostFeature(HostFeature::FP16)) {
+        EmitTwoOp<16>(code, ctx, inst, [&](auto& Hresult, auto& Hoperand) { code.FRECPX(Hresult, Hoperand); });
+        return;
+    }
+
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    ctx.reg_alloc.PrepareForCall(args[0]);
+
+    u64 (*const fn)(u64, FP::FPCR, FP::FPSR&) = [](u64 operand, FP::FPCR fpcr, FP::FPSR& fpsr) -> u64 {
+        return FP::FPRecipExponent<u16>(static_cast<u16>(operand), fpcr, fpsr);
+    };
+    code.MOV(W1, ctx.FPCR().Value());
+    code.ADD(X2, Xstate, ctx.conf.state_fpsr_offset);
+    code.MOV(Xscratch0, reinterpret_cast<u64>(fn));
+    code.BLR(Xscratch0);
+
+    ctx.reg_alloc.DefineAsRegister(inst, X0);
 }
 
 template<>
