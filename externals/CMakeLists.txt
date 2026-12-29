@@ -27,6 +27,8 @@ endif()
 
 if (NOT TARGET Catch2::Catch2WithMain)
     if (DYNARMIC_TESTS)
+        # Each test would take the signals that fastmem needs
+        set(CATCH_CONFIG_NO_POSIX_SIGNALS ON CACHE BOOL "" FORCE)
         add_subdirectory(catch EXCLUDE_FROM_ALL)
     endif()
 endif()

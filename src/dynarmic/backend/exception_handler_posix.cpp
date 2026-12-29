@@ -110,13 +110,12 @@ SigHandler::SigHandler() {
         supports_fast_mem = false;
         return;
     }
-#ifdef __APPLE__
+    // For an access to a mapped file behind its end, and on some hosts for any other that fails
     if (sigaction(SIGBUS, &sa, &old_sa_bus) != 0) {
         fmt::print(stderr, "dynarmic: POSIX SigHandler: could not set SIGBUS handler\n");
         supports_fast_mem = false;
         return;
     }
-#endif
 }
 
 SigHandler::~SigHandler() {
