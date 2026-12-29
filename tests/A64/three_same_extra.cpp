@@ -31,8 +31,12 @@ struct TestCase {
 constexpr Operands halfwords{{0x7fff000180008000, 0x1234ffff40007fff}, {0x8000000280007fff, 0x4321000140008000}, {0x80007fff80007fff, 0x7fffc00080000001}};
 constexpr Operands words{{0x8000000080000000, 0x000000017fffffff}, {0x7fffffff80000000, 0x1234567840000000}, {0x8000000080000000, 0x7fffffff80000001}};
 constexpr Operands half_precision{{0x3c00420000008000, 0x7bff000140003800}, {0x7c003e003c00c000, 0x03ff7bff4200bc00}, {0x7c01380040003c00, 0x000100003c004500}};
+constexpr Operands infinity{{0x3c003c003c003c00, 0x7c017c017c017c01}, {0x4000400040004000, 0x7c017c017c017c01}, {0x000000007c003c00, 0x0000000000000000}};
 constexpr Operands single_precision{{0x3f80000040000000, 0x7f7fffff00000000}, {0x7f800000c0400000, 0x40000000bf800000}, {0x3f0000007fc00000, 0x4000000040400000}};
 constexpr Operands double_precision{{0x3ff0000000000000, 0x4000000000000000}, {0xc008000000000000, 0x3fe0000000000000}, {0x4014000000000000, 0xbff8000000000000}};
+
+// The other exceptions are those of the host
+constexpr u32 qc_and_ioc = 1 << 27 | 1;
 
 const std::vector test_cases{
     TestCase{0x6e428420, "SQRDMLAH V0.8H, V1.8H, V2.8H", halfwords, {0x7fff00030000fffe, 0x5554ffff00007ffe}, 0x8000000},
@@ -49,6 +53,7 @@ const std::vector test_cases{
     TestCase{0x6e42c420, "FCMLA V0.8H, V1.8H, V2.8H, #0", half_precision, {0x7e014380c400c000, 0x7bff00013c00c480}, 0x11},
     TestCase{0x2e42cc20, "FCMLA V0.4H, V1.4H, V2.4H, #90", half_precision, {0x7c00fe013c00c000, 0x0000000000000000}, 0x1},
     TestCase{0x6f425820, "FCMLA V0.8H, V1.8H, V2.H[2], #180", half_precision, {0xb800c48040004900, 0x0000fc0042004580}, 0x14},
+    TestCase{0x2f427020, "FCMLA V0.4H, V1.4H, V2.H[0], #270", infinity, {0xbc007c00bc007c00, 0x0000000000000000}, 0x0},
     TestCase{0x6e42f420, "FCADD V0.8H, V1.8H, V2.8H, #270", half_precision, {0x7c007e0100000000, 0x03ff7bffc0000000}, 0x11},
     TestCase{0x6e82dc20, "FCMLA V0.4S, V1.4S, V2.4S, #270", single_precision, {0xffc000007f800000, 0x7f7fffff40800000}, 0x10},
     TestCase{0x6f823020, "FCMLA V0.4S, V1.4S, V2.S[0], #90", single_precision, {0x7fc00000ff800000, 0x7fc00000bf800000}, 0x0},
@@ -78,6 +83,6 @@ TEST_CASE("A64: SQRDMLAH, SQRDMLSH, FCMLA and FCADD", "[a64]") {
         jit.Run();
 
         REQUIRE(jit.GetVector(0) == test_case.expected);
-        REQUIRE((jit.GetFpsr() & (1 << 27)) == (test_case.fpsr & (1 << 27)));  // QC: the other exceptions are those of the host
+        REQUIRE((jit.GetFpsr() & qc_and_ioc) == (test_case.fpsr & qc_and_ioc));
     }
 }

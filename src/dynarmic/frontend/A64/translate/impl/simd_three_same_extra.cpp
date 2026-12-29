@@ -133,13 +133,14 @@ IR::U128 SwapParts(TranslatorVisitor& v, size_t esize, const IR::U128& operand) 
     return v.ir.VectorTranspose(esize, v.ir.VectorTranspose(esize, operand, operand, true), v.ir.VectorTranspose(esize, operand, operand, false), false);
 }
 
-/// One part of the first operand with both of the second one, which is turned by 0, 90, 180 or 270 degrees
+/// One part of the first operand with both of the second one, which is turned by 0, 90, 180 or 270 degrees.
+/// The lower halves of 64 bits are repeated, see V_repeated, and so has to be operand2.
 bool ComplexMultiplyAdd(TranslatorVisitor& v, size_t esize, size_t datasize, const IR::U128& operand2, Imm<2> rot, Vec Vn, Vec Vd) {
     const bool imaginary = rot.Bit<0>();
-    const IR::U128 operand1 = v.V(datasize, Vn);
+    const IR::U128 operand1 = v.V_repeated(datasize, Vn);
     const IR::U128 part = v.ir.VectorTranspose(esize, operand1, operand1, imaginary);
     const IR::U128 turned = NegateParts(v, esize, imaginary ? SwapParts(v, esize, operand2) : operand2, rot == 0b01 || rot == 0b10, rot.Bit<1>());
-    v.V(datasize, Vd, v.ir.FPVectorMulAdd(esize, v.V(datasize, Vd), part, turned));
+    v.V_first(datasize, Vd, v.ir.FPVectorMulAdd(esize, v.V_repeated(datasize, Vd), part, turned));
     return true;
 }
 
@@ -191,7 +192,7 @@ bool TranslatorVisitor::FCMLA_vec(bool Q, Imm<2> size, Vec Vm, Imm<2> rot, Vec V
     }
 
     const size_t datasize = Q ? 128 : 64;
-    return ComplexMultiplyAdd(*this, 8U << size.ZeroExtend(), datasize, V(datasize, Vm), rot, Vn, Vd);
+    return ComplexMultiplyAdd(*this, 8U << size.ZeroExtend(), datasize, V_repeated(datasize, Vm), rot, Vn, Vd);
 }
 
 bool TranslatorVisitor::FCMLA_elt(bool Q, Imm<2> size, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<2> rot, Imm<1> H, Vec Vn, Vec Vd) {
@@ -220,8 +221,8 @@ bool TranslatorVisitor::FCADD_vec(bool Q, Imm<2> size, Vec Vm, Imm<1> rot, Vec V
 
     const size_t esize = 8U << size.ZeroExtend();
     const size_t datasize = Q ? 128 : 64;
-    const IR::U128 turned = NegateParts(*this, esize, SwapParts(*this, esize, V(datasize, Vm)), rot == 0, rot == 1);
-    V(datasize, Vd, ir.FPVectorAdd(esize, V(datasize, Vn), turned));
+    const IR::U128 turned = NegateParts(*this, esize, SwapParts(*this, esize, V_repeated(datasize, Vm)), rot == 0, rot == 1);
+    V_first(datasize, Vd, ir.FPVectorAdd(esize, V_repeated(datasize, Vn), turned));
     return true;
 }
 
