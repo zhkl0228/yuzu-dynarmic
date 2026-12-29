@@ -621,6 +621,8 @@ void EmitIR<IR::Opcode::A32CallSupervisor>(oaknut::CodeGenerator& code, EmitCont
 
     code.MOV(W1, args[0].GetImmediateU32());
     EmitRelocation(code, ctx, LinkTarget::CallSVC);
+    // The kernel would have to execute ERET to get here, which would clear exclusive state.
+    code.STR(WZR, Xstate, offsetof(A32JitState, exclusive_state));
 
     if (ctx.conf.enable_cycle_counting) {
         EmitRelocation(code, ctx, LinkTarget::GetTicksRemaining);
