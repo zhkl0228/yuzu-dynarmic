@@ -4,6 +4,7 @@
  */
 
 #include <cstdio>
+#include <utility>
 
 #include <mcl/bit_cast.hpp>
 
@@ -20,8 +21,9 @@
 
 namespace Dynarmic::Backend::Arm64 {
 
-AddressSpace::AddressSpace(size_t code_cache_size)
+AddressSpace::AddressSpace(size_t code_cache_size, std::function<void()> request_clear)
         : code_cache_size(code_cache_size)
+        , request_clear(std::move(request_clear))
         , mem(code_cache_size)
         , code(mem.ptr(), mem.ptr())
         , fastmem_manager(exception_handler) {
@@ -70,6 +72,18 @@ CodePtr AddressSpace::GetOrEmit(IR::LocationDescriptor descriptor) {
     return block_info.entry_point;
 }
 
+bool AddressSpace::IsFull() {
+    return GetRemainingSize() < 1024 * 1024;
+}
+
+CodePtr AddressSpace::GetNext(IR::LocationDescriptor descriptor) {
+    if (IsFull()) {
+        request_clear();
+        return reinterpret_cast<CodePtr>(prelude_info.return_from_run_code);
+    }
+    return GetOrEmit(descriptor);
+}
+
 void AddressSpace::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescriptor>& descriptors) {
     UnprotectCodeMemory();
 
@@ -108,10 +122,6 @@ size_t AddressSpace::GetRemainingSize() {
 }
 
 EmittedBlockInfo AddressSpace::Emit(IR::Block block) {
-    if (GetRemainingSize() < 1024 * 1024) {
-        ClearCache();
-    }
-
     UnprotectCodeMemory();
 
     EmittedBlockInfo block_info = EmitArm64(code, std::move(block), GetEmitConfig(), fastmem_manager);

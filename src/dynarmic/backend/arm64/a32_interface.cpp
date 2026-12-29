@@ -4,9 +4,7 @@
  */
 
 #include <memory>
-#include <mutex>
 
-#include <boost/icl/interval_set.hpp>
 #include <mcl/assert.hpp>
 #include <mcl/scope_exit.hpp>
 #include <mcl/stdint.hpp>
@@ -14,6 +12,7 @@
 #include "dynarmic/backend/arm64/a32_address_space.h"
 #include "dynarmic/backend/arm64/a32_core.h"
 #include "dynarmic/backend/arm64/a32_jitstate.h"
+#include "dynarmic/backend/shared_code.h"
 #include "dynarmic/common/atomic.h"
 #include "dynarmic/interface/A32/a32.h"
 
@@ -22,66 +21,41 @@ namespace Dynarmic::A32 {
 using namespace Backend::Arm64;
 
 struct Jit::Impl final {
-    Impl(Jit* jit_interface, A32::UserConfig conf)
+    using Code = Backend::SharedCode<A32AddressSpace, UserConfig, u32>;
+
+    Impl(Jit* jit_interface, std::shared_ptr<Code> shared_code)
             : jit_interface(jit_interface)
-            , conf(conf)
-            , current_address_space(conf)
-            , core(conf) {}
+            , code(std::move(shared_code))
+            , core(code->GetConfig()) {
+        code->AddJit(&halt_reason);
+    }
+
+    ~Impl() {
+        code->RemoveJit(&halt_reason);
+    }
 
     HaltReason Run() {
-        ASSERT(!jit_interface->is_executing);
-        PerformRequestedCacheInvalidation(static_cast<HaltReason>(Atomic::Load(&halt_reason)));
-
-        jit_interface->is_executing = true;
-        SCOPE_EXIT {
-            jit_interface->is_executing = false;
-        };
-
-        HaltReason hr = core.Run(current_address_space, current_state, &halt_reason);
-
-        PerformRequestedCacheInvalidation(hr);
-
-        return hr;
+        return Execute([this](A32AddressSpace& space) { return core.Run(space, current_state, &halt_reason); });
     }
 
     HaltReason Step() {
-        ASSERT(!jit_interface->is_executing);
-        PerformRequestedCacheInvalidation(static_cast<HaltReason>(Atomic::Load(&halt_reason)));
-
-        jit_interface->is_executing = true;
-        SCOPE_EXIT {
-            jit_interface->is_executing = false;
-        };
-
-        HaltReason hr = core.Step(current_address_space, current_state, &halt_reason);
-
-        PerformRequestedCacheInvalidation(hr);
-
-        return hr;
+        return Execute([this](A32AddressSpace& space) { return core.Step(space, current_state, &halt_reason); });
     }
 
     void ClearCache() {
-        std::unique_lock lock{invalidation_mutex};
-        invalidate_entire_cache = true;
-        HaltExecution(HaltReason::CacheInvalidation);
+        code->RequestClear();
     }
 
     void SetEndBlockAfterMemoryAccess(bool value) {
-        conf.end_block_after_memory_access = value;
-        current_address_space.SetEndBlockAfterMemoryAccess(value);
-        ClearCache();
+        code->SetOption(&UserConfig::end_block_after_memory_access, value);
     }
 
     void SetKeepSetsBeforeMemoryAccess(bool value) {
-        conf.keep_sets_before_memory_access = value;
-        current_address_space.SetKeepSetsBeforeMemoryAccess(value);
-        ClearCache();
+        code->SetOption(&UserConfig::keep_sets_before_memory_access, value);
     }
 
     void InvalidateCacheRange(std::uint32_t start_address, std::size_t length) {
-        std::unique_lock lock{invalidation_mutex};
-        invalid_cache_ranges.add(boost::icl::discrete_interval<u32>::closed(start_address, static_cast<u32>(start_address + length - 1)));
-        HaltExecution(HaltReason::CacheInvalidation);
+        code->RequestInvalidation(start_address, static_cast<u32>(start_address + length - 1));
     }
 
     void Reset() {
@@ -138,47 +112,52 @@ struct Jit::Impl final {
         ASSERT_FALSE("Unimplemented");
     }
 
+    const std::shared_ptr<Code> code;
+
 private:
+    Jit* jit_interface;
+
+    template<typename Function>
+    HaltReason Execute(Function function) {
+        ASSERT(!jit_interface->is_executing);
+        code->RequestClearIfFull();
+        PerformRequestedCacheInvalidation(static_cast<HaltReason>(Atomic::Load(&halt_reason)));
+
+        jit_interface->is_executing = true;
+        SCOPE_EXIT {
+            jit_interface->is_executing = false;
+        };
+
+        HaltReason hr = code->Run(function);
+
+        PerformRequestedCacheInvalidation(hr);
+
+        return hr;
+    }
+
     void PerformRequestedCacheInvalidation(HaltReason hr) {
         if (Has(hr, HaltReason::CacheInvalidation)) {
-            std::unique_lock lock{invalidation_mutex};
-
-            ClearHalt(HaltReason::CacheInvalidation);
-
-            if (invalidate_entire_cache) {
-                current_address_space.ClearCache();
-
-                invalidate_entire_cache = false;
-                invalid_cache_ranges.clear();
-                return;
-            }
-
-            if (!invalid_cache_ranges.empty()) {
-                current_address_space.InvalidateCacheRanges(invalid_cache_ranges);
-
-                invalid_cache_ranges.clear();
-                return;
-            }
+            code->PerformRequests(&halt_reason);
         }
     }
 
-    Jit* jit_interface;
-    A32::UserConfig conf;
     A32JitState current_state{};
-    A32AddressSpace current_address_space;
     A32Core core;
 
     volatile u32 halt_reason = 0;
-
-    std::mutex invalidation_mutex;
-    boost::icl::interval_set<u32> invalid_cache_ranges;
-    bool invalidate_entire_cache = false;
 };
 
 Jit::Jit(UserConfig conf)
-        : impl(std::make_unique<Impl>(this, conf)) {}
+        : impl(std::make_unique<Impl>(this, std::make_shared<Impl::Code>(conf))) {}
+
+Jit::Jit(Nested, const Jit& other)
+        : impl(std::make_unique<Impl>(this, other.impl->code)) {}
 
 Jit::~Jit() = default;
+
+std::unique_ptr<Jit> Jit::MakeNested() {
+    return std::unique_ptr<Jit>(new Jit(Nested{}, *this));
+}
 
 HaltReason Jit::Run() {
     return impl->Run();

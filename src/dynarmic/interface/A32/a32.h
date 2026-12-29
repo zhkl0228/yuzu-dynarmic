@@ -23,6 +23,14 @@ public:
     ~Jit();
 
     /**
+     * Makes a Jit with the configuration and the translated code of this one, but with registers and halts of its own. It can run in a
+     * callback of a run of this one, which cannot run again until it has returned, and so on for a callback of that run.
+     * The runs of all of these Jits belong to one thread. To clear or to invalidate the code cache, and to set how code is translated,
+     * is the same with each of them.
+     */
+    std::unique_ptr<Jit> MakeNested();
+
+    /**
      * Runs the emulated CPU.
      * Cannot be recursively called.
      */
@@ -111,6 +119,9 @@ public:
     std::vector<std::string> Disassemble() const;
 
 private:
+    struct Nested {};
+    Jit(Nested, const Jit& other);
+
     bool is_executing = false;
 
     struct Impl;

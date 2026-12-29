@@ -15,13 +15,13 @@ struct EmittedBlockInfo;
 
 class A32AddressSpace final : public AddressSpace {
 public:
-    explicit A32AddressSpace(const A32::UserConfig& conf);
+    A32AddressSpace(const A32::UserConfig& conf, std::function<void()> request_clear);
 
-    void SetEndBlockAfterMemoryAccess(bool value) { conf.end_block_after_memory_access = value; }
-    void SetKeepSetsBeforeMemoryAccess(bool value) { conf.keep_sets_before_memory_access = value; }
+    void SetOption(bool A32::UserConfig::*option, bool value) { conf.*option = value; }
 
     IR::Block GenerateIR(IR::LocationDescriptor) const override;
 
+    void ClearCache();
     void InvalidateCacheRanges(const boost::icl::interval_set<u32>& ranges);
 
 protected:

@@ -4,14 +4,15 @@
  */
 
 #include <cstring>
+#include <functional>
 #include <memory>
-#include <mutex>
 
 #include <boost/icl/interval_set.hpp>
 #include <mcl/assert.hpp>
 #include <mcl/bit_cast.hpp>
 #include <mcl/scope_exit.hpp>
 
+#include "dynarmic/backend/shared_code.h"
 #include "dynarmic/backend/x64/a64_emit_x64.h"
 #include "dynarmic/backend/x64/a64_jitstate.h"
 #include "dynarmic/backend/x64/block_of_code.h"
@@ -28,7 +29,7 @@ namespace Dynarmic::A64 {
 
 using namespace Backend::X64;
 
-static RunCodeCallbacks GenRunCodeCallbacks(A64::UserCallbacks* cb, CodePtr (*LookupBlock)(void* lookup_block_arg), void* arg, const A64::UserConfig& conf) {
+static RunCodeCallbacks GenRunCodeCallbacks(A64::UserCallbacks* cb, CodePtr (*LookupBlock)(void* lookup_block_arg, void* jit_state), void* arg, const A64::UserConfig& conf) {
     return RunCodeCallbacks{
         std::make_unique<ArgCallback>(LookupBlock, reinterpret_cast<u64>(arg)),
         std::make_unique<ArgCallback>(Devirtualize<&A64::UserCallbacks::AddTicks>(cb)),
@@ -57,85 +58,139 @@ static Optimization::PolyfillOptions GenPolyfillOptions(const BlockOfCode& code)
     };
 }
 
-struct Jit::Impl final {
+/// A block of code with what the emitter knows of it, see SharedCode
+class CodeSpace final {
 public:
-    Impl(Jit* jit, UserConfig conf)
+    CodeSpace(const UserConfig& conf, std::function<void()> request_clear)
             : conf(conf)
-            , block_of_code(GenRunCodeCallbacks(conf.callbacks, &GetCurrentBlockThunk, this, conf), JitStateInfo{jit_state}, conf.code_cache_size, GenRCP(conf))
-            , emitter(block_of_code, conf, jit)
-            , polyfill_options(GenPolyfillOptions(block_of_code)) {
-        ASSERT(conf.page_table_address_space_bits >= 12 && conf.page_table_address_space_bits <= 64);
-    }
+            , request_clear(std::move(request_clear))
+            , block_of_code(GenRunCodeCallbacks(conf.callbacks, &GetNextThunk, this, conf), JitStateInfo{A64JitState{}}, conf.code_cache_size, GenRCP(conf))
+            , emitter(block_of_code, conf)
+            , polyfill_options(GenPolyfillOptions(block_of_code)) {}
 
-    ~Impl() = default;
+    void SetOption(bool UserConfig::*option, bool value) { conf.*option = value; }
 
-    HaltReason Run() {
-        ASSERT(!is_executing);
-        PerformRequestedCacheInvalidation(static_cast<HaltReason>(Atomic::Load(&jit_state.halt_reason)));
-
-        is_executing = true;
-        SCOPE_EXIT {
-            this->is_executing = false;
-        };
-
-        // TODO: Check code alignment
-
-        const CodePtr current_code_ptr = [this] {
-            // RSB optimization
-            const u32 new_rsb_ptr = (jit_state.rsb_ptr - 1) & A64JitState::RSBPtrMask;
-            if (jit_state.GetUniqueHash() == jit_state.rsb_location_descriptors[new_rsb_ptr]) {
-                jit_state.rsb_ptr = new_rsb_ptr;
-                return reinterpret_cast<CodePtr>(jit_state.rsb_codeptrs[new_rsb_ptr]);
-            }
-
-            return GetCurrentBlock();
-        }();
-
-        const HaltReason hr = block_of_code.RunCode(&jit_state, current_code_ptr);
-
-        PerformRequestedCacheInvalidation(hr);
-
-        return hr;
-    }
-
-    HaltReason Step() {
-        ASSERT(!is_executing);
-        PerformRequestedCacheInvalidation(static_cast<HaltReason>(Atomic::Load(&jit_state.halt_reason)));
-
-        is_executing = true;
-        SCOPE_EXIT {
-            this->is_executing = false;
-        };
-
-        const HaltReason hr = block_of_code.StepCode(&jit_state, GetCurrentSingleStep());
-
-        PerformRequestedCacheInvalidation(hr);
-
-        return hr;
+    /// Whether there may be no room for another block
+    bool IsFull() const {
+        return block_of_code.SpaceRemaining() < MINIMUM_REMAINING_CODESIZE;
     }
 
     void ClearCache() {
-        std::unique_lock lock{invalidation_mutex};
-        invalidate_entire_cache = true;
-        HaltExecution(HaltReason::CacheInvalidation);
+        block_of_code.ClearCache();
+        emitter.ClearCache();
+    }
+
+    void InvalidateCacheRanges(const boost::icl::interval_set<u64>& ranges) {
+        emitter.InvalidateCacheRanges(ranges);
+    }
+
+    CodePtr GetOrEmit(IR::LocationDescriptor descriptor) {
+        if (auto block = emitter.GetBasicBlock(descriptor))
+            return block->entrypoint;
+
+        block_of_code.EnsureMemoryCommitted(MINIMUM_REMAINING_CODESIZE);
+
+        const auto get_code = [this](u64 vaddr) { return conf.callbacks->MemoryReadCode(vaddr); };
+        IR::Block ir_block = A64::Translate(A64::LocationDescriptor{descriptor}, get_code,
+                                            {.define_unpredictable_behaviour = conf.define_unpredictable_behaviour,
+                                             .wall_clock_cntpct = conf.wall_clock_cntpct,
+                                             .end_block_after_memory_access = conf.end_block_after_memory_access});
+        Optimization::PolyfillPass(ir_block, polyfill_options);
+        Optimization::A64CallbackConfigPass(ir_block, conf);
+        Optimization::NamingPass(ir_block);
+        if (conf.HasOptimization(OptimizationFlag::GetSetElimination) && !conf.check_halt_on_memory_access) {
+            Optimization::A64GetSetElimination(ir_block, {.keep_sets_before_memory_access = conf.keep_sets_before_memory_access});
+            Optimization::DeadCodeElimination(ir_block);
+        }
+        if (conf.HasOptimization(OptimizationFlag::ConstProp)) {
+            Optimization::ConstantPropagation(ir_block);
+            Optimization::DeadCodeElimination(ir_block);
+        }
+        if (conf.HasOptimization(OptimizationFlag::MiscIROpt)) {
+            Optimization::A64MergeInterpretBlocksPass(ir_block, conf.callbacks);
+        }
+        Optimization::VerificationPass(ir_block);
+        return emitter.Emit(ir_block).entrypoint;
+    }
+
+    const BlockOfCode& GetBlockOfCode() const {
+        return block_of_code;
+    }
+
+private:
+    static constexpr size_t MINIMUM_REMAINING_CODESIZE = 1 * 1024 * 1024;
+
+    /// What the dispatcher goes on with: the block, or the return from the run when there is no room for one
+    static CodePtr GetNextThunk(void* thisptr, void* jit_state) {
+        CodeSpace& this_ = *static_cast<CodeSpace*>(thisptr);
+        if (this_.IsFull()) {
+            this_.request_clear();
+            return this_.block_of_code.GetForceReturnFromRunCodeAddress();
+        }
+        return this_.GetOrEmit(IR::LocationDescriptor{static_cast<A64JitState*>(jit_state)->GetUniqueHash()});
+    }
+
+    UserConfig conf;
+    const std::function<void()> request_clear;
+    BlockOfCode block_of_code;
+    A64EmitX64 emitter;
+    Optimization::PolyfillOptions polyfill_options;
+};
+
+struct Jit::Impl final {
+    using Code = Backend::SharedCode<CodeSpace, UserConfig, u64>;
+
+    Impl(Jit*, std::shared_ptr<Code> shared_code)
+            : code(std::move(shared_code)) {
+        const UserConfig& conf = code->GetConfig();
+        ASSERT(conf.page_table_address_space_bits >= 12 && conf.page_table_address_space_bits <= 64);
+        code->AddJit(&jit_state.halt_reason);
+    }
+
+    ~Impl() {
+        code->RemoveJit(&jit_state.halt_reason);
+    }
+
+    HaltReason Run() {
+        return Execute([this](CodeSpace& space) {
+            // TODO: Check code alignment
+
+            const CodePtr current_code_ptr = [&] {
+                // RSB optimization
+                const u32 new_rsb_ptr = (jit_state.rsb_ptr - 1) & A64JitState::RSBPtrMask;
+                if (jit_state.GetUniqueHash() == jit_state.rsb_location_descriptors[new_rsb_ptr]) {
+                    jit_state.rsb_ptr = new_rsb_ptr;
+                    return reinterpret_cast<CodePtr>(jit_state.rsb_codeptrs[new_rsb_ptr]);
+                }
+
+                return space.GetOrEmit(GetCurrentLocation());
+            }();
+
+            return space.GetBlockOfCode().RunCode(&jit_state, current_code_ptr);
+        });
+    }
+
+    HaltReason Step() {
+        return Execute([this](CodeSpace& space) {
+            const auto location = A64::LocationDescriptor{GetCurrentLocation()}.SetSingleStepping(true);
+            return space.GetBlockOfCode().StepCode(&jit_state, space.GetOrEmit(location));
+        });
+    }
+
+    void ClearCache() {
+        code->RequestClear();
     }
 
     void SetEndBlockAfterMemoryAccess(bool value) {
-        conf.end_block_after_memory_access = value;
-        ClearCache();
+        code->SetOption(&UserConfig::end_block_after_memory_access, value);
     }
 
     void SetKeepSetsBeforeMemoryAccess(bool value) {
-        conf.keep_sets_before_memory_access = value;
-        ClearCache();
+        code->SetOption(&UserConfig::keep_sets_before_memory_access, value);
     }
 
     void InvalidateCacheRange(u64 start_address, size_t length) {
-        std::unique_lock lock{invalidation_mutex};
-        const auto end_address = static_cast<u64>(start_address + length - 1);
-        const auto range = boost::icl::discrete_interval<u64>::closed(start_address, end_address);
-        invalid_cache_ranges.add(range);
-        HaltExecution(HaltReason::CacheInvalidation);
+        code->RequestInvalidation(start_address, static_cast<u64>(start_address + length - 1));
     }
 
     void Reset() {
@@ -241,108 +296,64 @@ public:
     }
 
     void DumpDisassembly() const {
+        const BlockOfCode& block_of_code = code->GetSpace().GetBlockOfCode();
         const size_t size = reinterpret_cast<const char*>(block_of_code.getCurr()) - reinterpret_cast<const char*>(block_of_code.GetCodeBegin());
         Common::DumpDisassembledX64(block_of_code.GetCodeBegin(), size);
     }
 
     std::vector<std::string> Disassemble() const {
+        const BlockOfCode& block_of_code = code->GetSpace().GetBlockOfCode();
         const size_t size = reinterpret_cast<const char*>(block_of_code.getCurr()) - reinterpret_cast<const char*>(block_of_code.GetCodeBegin());
         return Common::DisassembleX64(block_of_code.GetCodeBegin(), size);
     }
 
-private:
-    static CodePtr GetCurrentBlockThunk(void* thisptr) {
-        Jit::Impl* this_ = static_cast<Jit::Impl*>(thisptr);
-        return this_->GetCurrentBlock();
-    }
+    const std::shared_ptr<Code> code;
 
+private:
     IR::LocationDescriptor GetCurrentLocation() const {
         return IR::LocationDescriptor{jit_state.GetUniqueHash()};
     }
 
-    CodePtr GetCurrentBlock() {
-        return GetBlock(GetCurrentLocation());
-    }
+    template<typename Function>
+    HaltReason Execute(Function function) {
+        ASSERT(!is_executing);
+        code->RequestClearIfFull();
+        PerformRequestedCacheInvalidation(static_cast<HaltReason>(Atomic::Load(&jit_state.halt_reason)));
 
-    CodePtr GetCurrentSingleStep() {
-        return GetBlock(A64::LocationDescriptor{GetCurrentLocation()}.SetSingleStepping(true));
-    }
+        is_executing = true;
+        SCOPE_EXIT {
+            is_executing = false;
+        };
 
-    CodePtr GetBlock(IR::LocationDescriptor current_location) {
-        if (auto block = emitter.GetBasicBlock(current_location))
-            return block->entrypoint;
+        const HaltReason hr = code->Run(function);
 
-        constexpr size_t MINIMUM_REMAINING_CODESIZE = 1 * 1024 * 1024;
-        if (block_of_code.SpaceRemaining() < MINIMUM_REMAINING_CODESIZE) {
-            // Immediately evacuate cache
-            invalidate_entire_cache = true;
-            PerformRequestedCacheInvalidation(HaltReason::CacheInvalidation);
-        }
-        block_of_code.EnsureMemoryCommitted(MINIMUM_REMAINING_CODESIZE);
+        PerformRequestedCacheInvalidation(hr);
 
-        // JIT Compile
-        const auto get_code = [this](u64 vaddr) { return conf.callbacks->MemoryReadCode(vaddr); };
-        IR::Block ir_block = A64::Translate(A64::LocationDescriptor{current_location}, get_code,
-                                            {.define_unpredictable_behaviour = conf.define_unpredictable_behaviour,
-                                             .wall_clock_cntpct = conf.wall_clock_cntpct,
-                                             .end_block_after_memory_access = conf.end_block_after_memory_access});
-        Optimization::PolyfillPass(ir_block, polyfill_options);
-        Optimization::A64CallbackConfigPass(ir_block, conf);
-        Optimization::NamingPass(ir_block);
-        if (conf.HasOptimization(OptimizationFlag::GetSetElimination) && !conf.check_halt_on_memory_access) {
-            Optimization::A64GetSetElimination(ir_block, {.keep_sets_before_memory_access = conf.keep_sets_before_memory_access});
-            Optimization::DeadCodeElimination(ir_block);
-        }
-        if (conf.HasOptimization(OptimizationFlag::ConstProp)) {
-            Optimization::ConstantPropagation(ir_block);
-            Optimization::DeadCodeElimination(ir_block);
-        }
-        if (conf.HasOptimization(OptimizationFlag::MiscIROpt)) {
-            Optimization::A64MergeInterpretBlocksPass(ir_block, conf.callbacks);
-        }
-        Optimization::VerificationPass(ir_block);
-        return emitter.Emit(ir_block).entrypoint;
+        return hr;
     }
 
     void PerformRequestedCacheInvalidation(HaltReason hr) {
         if (Has(hr, HaltReason::CacheInvalidation)) {
-            std::unique_lock lock{invalidation_mutex};
-
-            ClearHalt(HaltReason::CacheInvalidation);
-
-            if (!invalidate_entire_cache && invalid_cache_ranges.empty()) {
-                return;
-            }
-
+            code->PerformRequests(&jit_state.halt_reason);
             jit_state.ResetRSB();
-            if (invalidate_entire_cache) {
-                block_of_code.ClearCache();
-                emitter.ClearCache();
-            } else {
-                emitter.InvalidateCacheRanges(invalid_cache_ranges);
-            }
-            invalid_cache_ranges.clear();
-            invalidate_entire_cache = false;
         }
     }
 
-    bool is_executing = false;
-
-    UserConfig conf;
     A64JitState jit_state;
-    BlockOfCode block_of_code;
-    A64EmitX64 emitter;
-    Optimization::PolyfillOptions polyfill_options;
-
-    bool invalidate_entire_cache = false;
-    boost::icl::interval_set<u64> invalid_cache_ranges;
-    std::mutex invalidation_mutex;
+    bool is_executing = false;
 };
 
 Jit::Jit(UserConfig conf)
-        : impl(std::make_unique<Jit::Impl>(this, conf)) {}
+        : impl(std::make_unique<Impl>(this, std::make_shared<Impl::Code>(conf))) {}
+
+Jit::Jit(Nested, const Jit& other)
+        : impl(std::make_unique<Impl>(this, other.impl->code)) {}
 
 Jit::~Jit() = default;
+
+std::unique_ptr<Jit> Jit::MakeNested() {
+    return std::unique_ptr<Jit>(new Jit(Nested{}, *this));
+}
 
 HaltReason Jit::Run() {
     return impl->Run();

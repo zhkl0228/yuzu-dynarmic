@@ -62,6 +62,27 @@ public:
         return result;
     }
 
+    /// What ReadAndMark leaves for a processor
+    struct Mark {
+        VAddr address;
+        Vector value;
+    };
+
+    /// Gets the mark of a processor, for it to do something else before it goes on with SetMark.
+    Mark GetMark(size_t processor_id) {
+        Lock();
+        const Mark mark{exclusive_addresses[processor_id], exclusive_values[processor_id]};
+        Unlock();
+        return mark;
+    }
+
+    void SetMark(size_t processor_id, const Mark& mark) {
+        Lock();
+        exclusive_addresses[processor_id] = mark.address;
+        exclusive_values[processor_id] = mark.value;
+        Unlock();
+    }
+
     /// Unmark everything.
     void Clear();
     /// Unmark processor id

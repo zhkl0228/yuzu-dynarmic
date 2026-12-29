@@ -13,6 +13,7 @@ if ("A32" IN_LIST DYNARMIC_FRONTENDS)
         A32/test_arm_disassembler.cpp
         A32/test_arm_instructions.cpp
         A32/test_coprocessor.cpp
+        A32/test_nested_runs.cpp
         A32/test_svc.cpp
         A32/test_thumb_instructions.cpp
         A32/testenv.h
@@ -30,6 +31,7 @@ if ("A64" IN_LIST DYNARMIC_FRONTENDS)
         A64/fp_min_max.cpp
         A64/ignore_top_byte.cpp
         A64/misaligned_page_table.cpp
+        A64/nested_runs.cpp
         A64/test_invalidation.cpp
         A64/three_same_extra.cpp
         A64/testenv.h

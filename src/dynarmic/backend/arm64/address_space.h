@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <functional>
 #include <map>
 #include <optional>
 
@@ -24,7 +25,8 @@ namespace Dynarmic::Backend::Arm64 {
 
 class AddressSpace {
 public:
-    explicit AddressSpace(size_t code_cache_size);
+    /// @param request_clear is called when the address space is full, and halts the run
+    AddressSpace(size_t code_cache_size, std::function<void()> request_clear);
     virtual ~AddressSpace();
 
     virtual IR::Block GenerateIR(IR::LocationDescriptor) const = 0;
@@ -38,6 +40,9 @@ public:
     CodePtr ReverseGetEntryPoint(CodePtr host_pc);
 
     CodePtr GetOrEmit(IR::LocationDescriptor descriptor);
+
+    /// Whether there may be no room for another block
+    bool IsFull();
 
     void InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescriptor>& descriptors);
 
@@ -61,6 +66,9 @@ protected:
 #endif
     }
 
+    /// What the dispatcher goes on with: the block, or the return from the run when there is no room for one
+    CodePtr GetNext(IR::LocationDescriptor descriptor);
+
     size_t GetRemainingSize();
     EmittedBlockInfo Emit(IR::Block ir_block);
     void Link(EmittedBlockInfo& block);
@@ -70,6 +78,7 @@ protected:
     FakeCall FastmemCallback(u64 host_pc);
 
     const size_t code_cache_size;
+    const std::function<void()> request_clear;
     oaknut::CodeBlock mem;
     oaknut::CodeGenerator code;
 

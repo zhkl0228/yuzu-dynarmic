@@ -156,8 +156,8 @@ static void* EmitExclusiveWriteCallTrampoline(oaknut::CodeGenerator& code, const
     return target;
 }
 
-A32AddressSpace::A32AddressSpace(const A32::UserConfig& conf)
-        : AddressSpace(conf.code_cache_size)
+A32AddressSpace::A32AddressSpace(const A32::UserConfig& conf, std::function<void()> request_clear)
+        : AddressSpace(conf.code_cache_size, std::move(request_clear))
         , conf(conf) {
     EmitPrelude();
 }
@@ -184,6 +184,11 @@ IR::Block A32AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
     Optimization::VerificationPass(ir_block);
 
     return ir_block;
+}
+
+void A32AddressSpace::ClearCache() {
+    AddressSpace::ClearCache();
+    block_ranges.ClearCache();
 }
 
 void A32AddressSpace::InvalidateCacheRanges(const boost::icl::interval_set<u32>& ranges) {
@@ -337,7 +342,7 @@ void A32AddressSpace::EmitPrelude() {
         code.BR(X0);
 
         const auto fn = [](A32AddressSpace& self, A32JitState& context) -> CodePtr {
-            return self.GetOrEmit(context.GetLocationDescriptor());
+            return self.GetNext(context.GetLocationDescriptor());
         };
 
         code.align(8);

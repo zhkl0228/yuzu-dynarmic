@@ -4,6 +4,7 @@ add_library(dynarmic
     backend/block_range_information.cpp
     backend/block_range_information.h
     backend/exception_handler.h
+    backend/shared_code.h
     common/always_false.h
     common/cast_util.h
     common/crypto/aes.cpp

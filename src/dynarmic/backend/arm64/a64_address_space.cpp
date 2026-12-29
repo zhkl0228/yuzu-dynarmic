@@ -328,8 +328,8 @@ static void* EmitExclusiveWrite128CallTrampoline(oaknut::CodeGenerator& code, co
     return target;
 }
 
-A64AddressSpace::A64AddressSpace(const A64::UserConfig& conf)
-        : AddressSpace(conf.code_cache_size)
+A64AddressSpace::A64AddressSpace(const A64::UserConfig& conf, std::function<void()> request_clear)
+        : AddressSpace(conf.code_cache_size, std::move(request_clear))
         , conf(conf) {
     EmitPrelude();
 }
@@ -358,6 +358,11 @@ IR::Block A64AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
     Optimization::VerificationPass(ir_block);
 
     return ir_block;
+}
+
+void A64AddressSpace::ClearCache() {
+    AddressSpace::ClearCache();
+    block_ranges.ClearCache();
 }
 
 void A64AddressSpace::InvalidateCacheRanges(const boost::icl::interval_set<u64>& ranges) {
@@ -518,7 +523,7 @@ void A64AddressSpace::EmitPrelude() {
         code.BR(X0);
 
         const auto fn = [](A64AddressSpace& self, A64JitState& context) -> CodePtr {
-            return self.GetOrEmit(context.GetLocationDescriptor());
+            return self.GetNext(context.GetLocationDescriptor());
         };
 
         code.align(8);

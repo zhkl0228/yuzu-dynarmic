@@ -79,8 +79,8 @@ FP::FPCR A32EmitContext::FPCR(bool fpcr_controlled) const {
     return fpcr_controlled ? fpcr : fpcr.ASIMDStandardValue();
 }
 
-A32EmitX64::A32EmitX64(BlockOfCode& code, A32::UserConfig conf, A32::Jit* jit_interface)
-        : EmitX64(code), conf(std::move(conf)), jit_interface(jit_interface) {
+A32EmitX64::A32EmitX64(BlockOfCode& code, A32::UserConfig conf)
+        : EmitX64(code), conf(std::move(conf)) {
     GenFastmemFallbacks();
     GenTerminalHandlers();
     code.PreludeComplete();

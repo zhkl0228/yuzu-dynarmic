@@ -42,7 +42,7 @@ struct A32EmitContext final : public EmitContext {
 
 class A32EmitX64 final : public EmitX64 {
 public:
-    A32EmitX64(BlockOfCode& code, A32::UserConfig conf, A32::Jit* jit_interface);
+    A32EmitX64(BlockOfCode& code, A32::UserConfig conf);
     ~A32EmitX64() override;
 
     /**
@@ -57,7 +57,6 @@ public:
 
 protected:
     const A32::UserConfig conf;
-    A32::Jit* jit_interface;
     BlockRangeInformation<u32> block_ranges;
 
     void EmitCondPrelude(const A32EmitContext& ctx);
