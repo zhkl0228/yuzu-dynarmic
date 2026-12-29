@@ -31,6 +31,7 @@ if ("A64" IN_LIST DYNARMIC_FRONTENDS)
         A64/ignore_top_byte.cpp
         A64/misaligned_page_table.cpp
         A64/test_invalidation.cpp
+        A64/three_same_extra.cpp
         A64/testenv.h
     )
 endif()
