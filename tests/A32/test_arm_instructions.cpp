@@ -43,6 +43,50 @@ TEST_CASE("arm: Opt Failure: Const folding in MostSignificantWord", "[arm][A32]"
     // If we don't trigger the GetCarryFromOp ASSERT, we're fine.
 }
 
+// The bits that should be zero, where other instructions have a register, are nothing that a CPU looks at: TinyCC, the C compiler in
+// Frida, sets those of a comparison. A Cortex-A72 runs all of these.
+TEST_CASE("arm: Bits that should be zero", "[arm][A32]") {
+    const std::pair<u32, bool> cases[]{
+        {0xe3501005, true},  // cmp r0, #5
+        {0xe350f005, true},  // cmp r0, #5
+        {0xe1501002, true},  // cmp r0, r2
+        {0xe1501312, true},  // cmp r0, r2, lsl r3
+        {0xe3701000, false},  // cmn r0, #0
+        {0xe1701003, false},  // cmn r0, r3
+        {0xe1701313, false},  // cmn r0, r3, lsl r3
+        {0xe3101008, true},  // tst r0, #8
+        {0xe1101003, true},  // tst r0, r3
+        {0xe1101313, true},  // tst r0, r3, lsl r3
+        {0xe3301005, true},  // teq r0, #5
+        {0xe1301002, true},  // teq r0, r2
+        {0xe1301312, true},  // teq r0, r2, lsl r3
+        {0xe3b14000, true},  // movs r4, #0
+        {0xe1b14003, true},  // movs r4, r3
+        {0xe1b14313, true},  // movs r4, r3, lsl r3
+        {0xe3f14000, false},  // mvns r4, #0
+        {0xe1f14003, false},  // mvns r4, r3
+        {0xe1f14313, false},  // mvns r4, r3, lsl r3
+    };
+
+    for (const auto& [instruction, zero] : cases) {
+        ArmTestEnv test_env;
+        A32::Jit jit{GetUserConfig(&test_env)};
+        test_env.code_mem = {
+            instruction,
+            0xeafffffe,  // b +#0
+        };
+        jit.Regs() = {5, 7, 5, 0};
+        jit.SetCpsr(0x000001d0);  // User-mode
+
+        test_env.ticks_left = 2;
+        jit.Run();
+
+        INFO(std::hex << instruction);
+        REQUIRE(jit.Regs()[1] == 7);
+        REQUIRE(((jit.Cpsr() >> 30) & 1) == zero);
+    }
+}
+
 TEST_CASE("arm: Unintended modification in SetCFlag", "[arm][A32]") {
     // This was a randomized test-case that was failing.
     //

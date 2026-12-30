@@ -37,21 +37,21 @@ INST(arm_AND_rsr,       "AND (rsr)",           "cccc0000000Snnnnddddssss0rr1mmmm
 INST(arm_BIC_imm,       "BIC (imm)",           "cccc0011110Snnnnddddrrrrvvvvvvvv") // v1
 INST(arm_BIC_reg,       "BIC (reg)",           "cccc0001110Snnnnddddvvvvvrr0mmmm") // v1
 INST(arm_BIC_rsr,       "BIC (rsr)",           "cccc0001110Snnnnddddssss0rr1mmmm") // v1
-INST(arm_CMN_imm,       "CMN (imm)",           "cccc00110111nnnn0000rrrrvvvvvvvv") // v1
-INST(arm_CMN_reg,       "CMN (reg)",           "cccc00010111nnnn0000vvvvvrr0mmmm") // v1
-INST(arm_CMN_rsr,       "CMN (rsr)",           "cccc00010111nnnn0000ssss0rr1mmmm") // v1
-INST(arm_CMP_imm,       "CMP (imm)",           "cccc00110101nnnn0000rrrrvvvvvvvv") // v1
-INST(arm_CMP_reg,       "CMP (reg)",           "cccc00010101nnnn0000vvvvvrr0mmmm") // v1
-INST(arm_CMP_rsr,       "CMP (rsr)",           "cccc00010101nnnn0000ssss0rr1mmmm") // v1
+INST(arm_CMN_imm,       "CMN (imm)",           "cccc00110111nnnn----rrrrvvvvvvvv") // v1
+INST(arm_CMN_reg,       "CMN (reg)",           "cccc00010111nnnn----vvvvvrr0mmmm") // v1
+INST(arm_CMN_rsr,       "CMN (rsr)",           "cccc00010111nnnn----ssss0rr1mmmm") // v1
+INST(arm_CMP_imm,       "CMP (imm)",           "cccc00110101nnnn----rrrrvvvvvvvv") // v1
+INST(arm_CMP_reg,       "CMP (reg)",           "cccc00010101nnnn----vvvvvrr0mmmm") // v1
+INST(arm_CMP_rsr,       "CMP (rsr)",           "cccc00010101nnnn----ssss0rr1mmmm") // v1
 INST(arm_EOR_imm,       "EOR (imm)",           "cccc0010001Snnnnddddrrrrvvvvvvvv") // v1
 INST(arm_EOR_reg,       "EOR (reg)",           "cccc0000001Snnnnddddvvvvvrr0mmmm") // v1
 INST(arm_EOR_rsr,       "EOR (rsr)",           "cccc0000001Snnnnddddssss0rr1mmmm") // v1
-INST(arm_MOV_imm,       "MOV (imm)",           "cccc0011101S0000ddddrrrrvvvvvvvv") // v1
-INST(arm_MOV_reg,       "MOV (reg)",           "cccc0001101S0000ddddvvvvvrr0mmmm") // v1
-INST(arm_MOV_rsr,       "MOV (rsr)",           "cccc0001101S0000ddddssss0rr1mmmm") // v1
-INST(arm_MVN_imm,       "MVN (imm)",           "cccc0011111S0000ddddrrrrvvvvvvvv") // v1
-INST(arm_MVN_reg,       "MVN (reg)",           "cccc0001111S0000ddddvvvvvrr0mmmm") // v1
-INST(arm_MVN_rsr,       "MVN (rsr)",           "cccc0001111S0000ddddssss0rr1mmmm") // v1
+INST(arm_MOV_imm,       "MOV (imm)",           "cccc0011101S----ddddrrrrvvvvvvvv") // v1
+INST(arm_MOV_reg,       "MOV (reg)",           "cccc0001101S----ddddvvvvvrr0mmmm") // v1
+INST(arm_MOV_rsr,       "MOV (rsr)",           "cccc0001101S----ddddssss0rr1mmmm") // v1
+INST(arm_MVN_imm,       "MVN (imm)",           "cccc0011111S----ddddrrrrvvvvvvvv") // v1
+INST(arm_MVN_reg,       "MVN (reg)",           "cccc0001111S----ddddvvvvvrr0mmmm") // v1
+INST(arm_MVN_rsr,       "MVN (rsr)",           "cccc0001111S----ddddssss0rr1mmmm") // v1
 INST(arm_ORR_imm,       "ORR (imm)",           "cccc0011100Snnnnddddrrrrvvvvvvvv") // v1
 INST(arm_ORR_reg,       "ORR (reg)",           "cccc0001100Snnnnddddvvvvvrr0mmmm") // v1
 INST(arm_ORR_rsr,       "ORR (rsr)",           "cccc0001100Snnnnddddssss0rr1mmmm") // v1
@@ -67,12 +67,12 @@ INST(arm_SBC_rsr,       "SBC (rsr)",           "cccc0000110Snnnnddddssss0rr1mmmm
 INST(arm_SUB_imm,       "SUB (imm)",           "cccc0010010Snnnnddddrrrrvvvvvvvv") // v1
 INST(arm_SUB_reg,       "SUB (reg)",           "cccc0000010Snnnnddddvvvvvrr0mmmm") // v1
 INST(arm_SUB_rsr,       "SUB (rsr)",           "cccc0000010Snnnnddddssss0rr1mmmm") // v1
-INST(arm_TEQ_imm,       "TEQ (imm)",           "cccc00110011nnnn0000rrrrvvvvvvvv") // v1
-INST(arm_TEQ_reg,       "TEQ (reg)",           "cccc00010011nnnn0000vvvvvrr0mmmm") // v1
-INST(arm_TEQ_rsr,       "TEQ (rsr)",           "cccc00010011nnnn0000ssss0rr1mmmm") // v1
-INST(arm_TST_imm,       "TST (imm)",           "cccc00110001nnnn0000rrrrvvvvvvvv") // v1
-INST(arm_TST_reg,       "TST (reg)",           "cccc00010001nnnn0000vvvvvrr0mmmm") // v1
-INST(arm_TST_rsr,       "TST (rsr)",           "cccc00010001nnnn0000ssss0rr1mmmm") // v1
+INST(arm_TEQ_imm,       "TEQ (imm)",           "cccc00110011nnnn----rrrrvvvvvvvv") // v1
+INST(arm_TEQ_reg,       "TEQ (reg)",           "cccc00010011nnnn----vvvvvrr0mmmm") // v1
+INST(arm_TEQ_rsr,       "TEQ (rsr)",           "cccc00010011nnnn----ssss0rr1mmmm") // v1
+INST(arm_TST_imm,       "TST (imm)",           "cccc00110001nnnn----rrrrvvvvvvvv") // v1
+INST(arm_TST_reg,       "TST (reg)",           "cccc00010001nnnn----vvvvvrr0mmmm") // v1
+INST(arm_TST_rsr,       "TST (rsr)",           "cccc00010001nnnn----ssss0rr1mmmm") // v1
 
 // Exception Generating instructions
 INST(arm_BKPT,          "BKPT",                "cccc00010010vvvvvvvvvvvv0111vvvv") // v5
