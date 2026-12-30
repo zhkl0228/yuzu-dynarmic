@@ -6,6 +6,17 @@
 #include "dynarmic/frontend/A64/translate/impl/impl.h"
 
 namespace Dynarmic::A64 {
+namespace {
+/// Double precision has each word exactly, but not each doubleword. This replaces the bits below what it has by one that tells whether
+/// any is set, for a doubleword that needs more: half precision rounds the result like the doubleword itself.
+IR::U64 ExactDoubleword(IR::IREmitter& ir, const IR::U64& value, bool is_signed) {
+    const IR::U64 magnitude = is_signed ? IR::U64(ir.Eor(value, ir.ArithmeticShiftRight(value, ir.Imm8(63)))) : value;
+    const IR::U64 excess = ir.LogicalShiftRight(magnitude, ir.Imm8(53));
+    const IR::U64 mask = ir.And(ir.ArithmeticShiftRight(ir.Sub(ir.Imm64(0), excess), ir.Imm8(63)), ir.Imm64(0xFFF));
+    const IR::U64 sticky = ir.And(ir.Add(ir.And(value, mask), mask), ir.Imm64(0x1000));
+    return ir.Or(ir.AndNot(value, mask), sticky);
+}
+}  // Anonymous namespace
 
 bool TranslatorVisitor::SCVTF_float_fix(bool sf, Imm<2> type, Imm<6> scale, Reg Rn, Vec Vd) {
     const size_t intsize = sf ? 64 : 32;
@@ -21,10 +32,8 @@ bool TranslatorVisitor::SCVTF_float_fix(bool sf, Imm<2> type, Imm<6> scale, Reg 
 
     const IR::U32U64 intval = X(intsize, Rn);
     if (*fltsize == 16) {
-        if (sf) {
-            return InterpretThisInstruction();  // Double precision does not have each doubleword exactly
-        }
-        V_scalar(16, Vd, ir.FPDoubleToHalf(ir.FPSignedFixedToDouble(intval, fracbits, rounding_mode), rounding_mode));
+        const IR::U32U64 exact = sf ? IR::U32U64(ExactDoubleword(ir, intval, true)) : intval;
+        V_scalar(16, Vd, ir.FPDoubleToHalf(ir.FPSignedFixedToDouble(exact, fracbits, rounding_mode), rounding_mode));
         return true;
     }
     const IR::U32U64 fltval = [&]() -> IR::U32U64 {
@@ -55,10 +64,8 @@ bool TranslatorVisitor::UCVTF_float_fix(bool sf, Imm<2> type, Imm<6> scale, Reg 
 
     const IR::U32U64 intval = X(intsize, Rn);
     if (*fltsize == 16) {
-        if (sf) {
-            return InterpretThisInstruction();  // Double precision does not have each doubleword exactly
-        }
-        V_scalar(16, Vd, ir.FPDoubleToHalf(ir.FPUnsignedFixedToDouble(intval, fracbits, rounding_mode), rounding_mode));
+        const IR::U32U64 exact = sf ? IR::U32U64(ExactDoubleword(ir, intval, false)) : intval;
+        V_scalar(16, Vd, ir.FPDoubleToHalf(ir.FPUnsignedFixedToDouble(exact, fracbits, rounding_mode), rounding_mode));
         return true;
     }
     const IR::U32U64 fltval = [&]() -> IR::U32U64 {

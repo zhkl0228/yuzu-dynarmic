@@ -74,6 +74,29 @@ static void EmitConvert(oaknut::CodeGenerator&, EmitContext& ctx, IR::Inst* inst
     emit(Vto, Vfrom);
 }
 
+/// By the C++ conversion, since the host has none to 16 bits that raises the same exceptions: it adds them to the FPSR of the state, where
+/// the call spills the host FPSR first
+template<typename FPT, bool is_signed>
+static void EmitToFixed16(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    const u8 fbits = args[1].GetImmediateU8();
+    const u8 rounding_mode = args[2].GetImmediateU8();
+    ctx.reg_alloc.PrepareForCall(args[0]);
+
+    using Convert = u64 (*)(FPT, size_t, FP::RoundingMode, FP::FPCR, FP::FPSR&);
+    const Convert convert = [](FPT op, size_t fbits, FP::RoundingMode rounding_mode, FP::FPCR fpcr, FP::FPSR& fpsr) {
+        return FP::FPToFixed<FPT>(16, op, fbits, !is_signed, fpcr, rounding_mode, fpsr);
+    };
+    code.MOV(X1, fbits);
+    code.MOV(W2, rounding_mode);
+    code.MOV(W3, ctx.FPCR().Value());
+    code.ADD(X4, Xstate, ctx.conf.state_fpsr_offset);
+    code.MOV(Xscratch0, reinterpret_cast<u64>(convert));
+    code.BLR(Xscratch0);
+
+    ctx.reg_alloc.DefineAsRegister(inst, X0);
+}
+
 template<size_t bitsize_from, size_t bitsize_to, bool is_signed>
 static void EmitToFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
@@ -86,21 +109,13 @@ static void EmitToFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst*
 
     if (rounding_mode == FP::RoundingMode::TowardsZero) {
         if constexpr (is_signed) {
-            if constexpr (bitsize_to == 16) {
-                code.FCVTZS(Rto, Vfrom, fbits + 16);
-                code.ASR(Wscratch0, Rto, 31);
-                code.ADD(Rto, Rto, Wscratch0, LSR, 16);  // Round towards zero when truncating
-                code.LSR(Rto, Rto, 16);
-            } else if (fbits) {
+            if (fbits) {
                 code.FCVTZS(Rto, Vfrom, fbits);
             } else {
                 code.FCVTZS(Rto, Vfrom);
             }
         } else {
-            if constexpr (bitsize_to == 16) {
-                code.FCVTZU(Rto, Vfrom, fbits + 16);
-                code.LSR(Rto, Rto, 16);
-            } else if (fbits) {
+            if (fbits) {
                 code.FCVTZU(Rto, Vfrom, fbits);
             } else {
                 code.FCVTZU(Rto, Vfrom);
@@ -108,7 +123,6 @@ static void EmitToFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst*
         }
     } else {
         ASSERT(fbits == 0);
-        ASSERT(bitsize_to != 16);
         if constexpr (is_signed) {
             switch (rounding_mode) {
             case FP::RoundingMode::ToNearest_TieEven:
@@ -629,7 +643,7 @@ void EmitIR<IR::Opcode::FPDoubleToSingle>(oaknut::CodeGenerator& code, EmitConte
 
 template<>
 void EmitIR<IR::Opcode::FPDoubleToFixedS16>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    EmitToFixed<64, 16, true>(code, ctx, inst);
+    EmitToFixed16<u64, true>(code, ctx, inst);
 }
 
 template<>
@@ -659,7 +673,7 @@ void EmitIR<IR::Opcode::FPDoubleToFixedS64>(oaknut::CodeGenerator& code, EmitCon
 
 template<>
 void EmitIR<IR::Opcode::FPDoubleToFixedU16>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    EmitToFixed<64, 16, false>(code, ctx, inst);
+    EmitToFixed16<u64, false>(code, ctx, inst);
 }
 
 template<>
@@ -723,7 +737,7 @@ void EmitIR<IR::Opcode::FPHalfToFixedU64>(oaknut::CodeGenerator& code, EmitConte
 
 template<>
 void EmitIR<IR::Opcode::FPSingleToFixedS16>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    EmitToFixed<32, 16, true>(code, ctx, inst);
+    EmitToFixed16<u32, true>(code, ctx, inst);
 }
 
 template<>
@@ -739,7 +753,7 @@ void EmitIR<IR::Opcode::FPSingleToFixedS64>(oaknut::CodeGenerator& code, EmitCon
 
 template<>
 void EmitIR<IR::Opcode::FPSingleToFixedU16>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    EmitToFixed<32, 16, false>(code, ctx, inst);
+    EmitToFixed16<u32, false>(code, ctx, inst);
 }
 
 template<>

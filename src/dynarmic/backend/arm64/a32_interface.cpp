@@ -128,7 +128,7 @@ private:
             jit_interface->is_executing = false;
         };
 
-        HaltReason hr = code->Run(function);
+        HaltReason hr = code->Run(function, &halt_reason);
 
         PerformRequestedCacheInvalidation(hr);
 

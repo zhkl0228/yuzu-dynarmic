@@ -4,6 +4,9 @@
  */
 #pragma once
 
+#include <array>
+#include <memory>
+
 #include <mcl/stdint.hpp>
 
 #include "dynarmic/interface/A32/arch_version.h"
@@ -14,6 +17,7 @@ class Block;
 
 namespace Dynarmic::A32 {
 
+class Coprocessor;
 class LocationDescriptor;
 struct TranslateCallbacks;
 
@@ -32,6 +36,10 @@ struct TranslationOptions {
 
     /// This ends the block after each instruction that accesses memory, with a LinkBlock.
     bool end_block_after_memory_access = false;
+
+    /// The coprocessors: an instruction that its coprocessor does not take, or whose coprocessor is not there, raises an
+    /// UndefinedInstruction exception. Null leaves all of them to the backend, which has no way to raise one.
+    const std::array<std::shared_ptr<Coprocessor>, 16>* coprocessors = nullptr;
 };
 
 /**

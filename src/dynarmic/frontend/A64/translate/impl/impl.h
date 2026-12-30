@@ -54,6 +54,7 @@ struct TranslatorVisitor final {
     IR::U128 V_repeated(size_t bitsize, Vec vec);
     /// Sets the register to the first bits of the vector
     void V_first(size_t bitsize, Vec vec, IR::U128 value);
+    bool ConvertHalfFixed(size_t datasize, size_t fbits, Vec Vn, Vec Vd, bool is_signed, bool to_fixed);
 
     /// A scalar of half precision comes in single precision, which has all of them exactly
     IR::U32U64 V_single_or_double(size_t bitsize, Vec vec);

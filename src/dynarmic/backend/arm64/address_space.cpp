@@ -7,6 +7,7 @@
 #include <utility>
 
 #include <mcl/bit_cast.hpp>
+#include <mcl/scope_exit.hpp>
 
 #include "dynarmic/backend/arm64/a64_address_space.h"
 #include "dynarmic/backend/arm64/a64_jitstate.h"
@@ -67,6 +68,7 @@ CodePtr AddressSpace::GetOrEmit(IR::LocationDescriptor descriptor) {
         return block_entry;
     }
 
+    const TranslationScope translating{true};
     IR::Block ir_block = GenerateIR(descriptor);
     const EmittedBlockInfo block_info = Emit(std::move(ir_block));
     return block_info.entry_point;
@@ -81,7 +83,8 @@ CodePtr AddressSpace::GetNext(IR::LocationDescriptor descriptor) {
         request_clear();
         return reinterpret_cast<CodePtr>(prelude_info.return_from_run_code);
     }
-    return GetOrEmit(descriptor);
+    const CodePtr next = translation_failure.Catch([&] { return GetOrEmit(descriptor); });
+    return next ? next : reinterpret_cast<CodePtr>(prelude_info.return_from_run_code);
 }
 
 void AddressSpace::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescriptor>& descriptors) {
@@ -123,6 +126,9 @@ size_t AddressSpace::GetRemainingSize() {
 
 EmittedBlockInfo AddressSpace::Emit(IR::Block block) {
     UnprotectCodeMemory();
+    SCOPE_FAIL {
+        ProtectCodeMemory();
+    };
 
     EmittedBlockInfo block_info = EmitArm64(code, std::move(block), GetEmitConfig(), fastmem_manager);
 

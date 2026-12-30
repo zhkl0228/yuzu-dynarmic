@@ -721,21 +721,16 @@ bool TranslatorVisitor::asimd_VRECPE(bool D, size_t sz, size_t Vd, bool F, bool 
         return UndefinedInstruction();
     }
 
-    if (sz == 0b00 || sz == 0b11) {
+    if (sz != 0b10) {
+        // TODO: Implement the half precision of ARMv8.2
         return UndefinedInstruction();
     }
-
-    if (!F && sz == 0b01) {
-        // TODO: Implement 16-bit VectorUnsignedRecipEstimate
-        return UndefinedInstruction();
-    }
-
-    const size_t esize = 8U << sz;
 
     const auto d = ToVector(Q, Vd, D);
     const auto m = ToVector(Q, Vm, M);
-    const auto reg_m = ir.GetVector(m);
-    const auto result = F ? ir.FPVectorRecipEstimate(esize, reg_m, false)
+    // Both halves have the lanes of a doubleword register, as the estimate of a zero raises an exception
+    const auto reg_m = Q ? ir.GetVector(m) : ir.VectorBroadcastElement(64, ir.GetVector(m), 0);
+    const auto result = F ? ir.FPVectorRecipEstimate(32, reg_m, false)
                           : ir.VectorUnsignedRecipEstimate(reg_m);
 
     ir.SetVector(d, result);
@@ -747,21 +742,16 @@ bool TranslatorVisitor::asimd_VRSQRTE(bool D, size_t sz, size_t Vd, bool F, bool
         return UndefinedInstruction();
     }
 
-    if (sz == 0b00 || sz == 0b11) {
+    if (sz != 0b10) {
+        // TODO: Implement the half precision of ARMv8.2
         return UndefinedInstruction();
     }
-
-    if (!F && sz == 0b01) {
-        // TODO: Implement 16-bit VectorUnsignedRecipEstimate
-        return UndefinedInstruction();
-    }
-
-    const size_t esize = 8U << sz;
 
     const auto d = ToVector(Q, Vd, D);
     const auto m = ToVector(Q, Vm, M);
-    const auto reg_m = ir.GetVector(m);
-    const auto result = F ? ir.FPVectorRSqrtEstimate(esize, reg_m, false)
+    // Both halves have the lanes of a doubleword register, as the estimate of a zero raises an exception
+    const auto reg_m = Q ? ir.GetVector(m) : ir.VectorBroadcastElement(64, ir.GetVector(m), 0);
+    const auto result = F ? ir.FPVectorRSqrtEstimate(32, reg_m, false)
                           : ir.VectorUnsignedRecipSqrtEstimate(reg_m);
 
     ir.SetVector(d, result);

@@ -194,7 +194,7 @@ bool ConvertFloat(TranslatorVisitor& v, bool Q, Imm<4> immh, Imm<3> immb, Vec Vn
         return v.DecodeError();
     }
 
-    if (immh == 0b0001 || immh == 0b0010 || immh == 0b0011) {
+    if (immh == 0b0001) {
         return v.ReservedValue();
     }
 
@@ -204,6 +204,9 @@ bool ConvertFloat(TranslatorVisitor& v, bool Q, Imm<4> immh, Imm<3> immb, Vec Vn
 
     const size_t esize = 8 << mcl::bit::highest_set_bit(immh.ZeroExtend());
     const size_t datasize = Q ? 128 : 64;
+    if (esize == 16) {
+        return v.ConvertHalfFixed(datasize, 32 - concatenate(immh, immb).ZeroExtend(), Vn, Vd, signedness == Signedness::Signed, direction == FloatConversionDirection::FloatToFixed);
+    }
 
     const u8 fbits = static_cast<u8>(esize * 2) - concatenate(immh, immb).ZeroExtend<u8>();
 

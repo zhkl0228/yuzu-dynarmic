@@ -168,7 +168,8 @@ IR::Block A32AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
                                         {.arch_version = conf.arch_version,
                                          .define_unpredictable_behaviour = conf.define_unpredictable_behaviour,
                                          .hook_hint_instructions = conf.hook_hint_instructions,
-                                         .end_block_after_memory_access = conf.end_block_after_memory_access});
+                                         .end_block_after_memory_access = conf.end_block_after_memory_access,
+                                         .coprocessors = &conf.coprocessors});
 
     Optimization::PolyfillPass(ir_block, {.sha1 = !HasHostFeature(HostFeature::SHA1), .sha256 = !HasHostFeature(HostFeature::SHA256)});
     Optimization::NamingPass(ir_block);

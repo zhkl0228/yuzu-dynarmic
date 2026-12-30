@@ -59,6 +59,11 @@ IR::Block TranslateArm(LocationDescriptor descriptor, TranslateCallbacks* tcb, c
         }
 
         if (visitor.cond_state == ConditionalState::Break) {
+            // The block ends before this instruction, unless the block raises an exception for it
+            if (visitor.raised_exception) {
+                visitor.ir.current_location = visitor.ir.current_location.AdvancePC(4);
+                block.CycleCount() += ticks_for_instruction;
+            }
             break;
         }
 

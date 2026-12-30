@@ -76,6 +76,17 @@ bool FloatingPointInstruction(TranslatorVisitor& v, bool D, bool sz, size_t Vn, 
     return true;
 }
 
+/// The product that VRECPS and VRSQRTS take away from a constant. It is rounded by itself, as these do not fuse the two
+/// steps like the instructions of A64 do, and infinity times zero is zero.
+IR::U128 StepProduct(TranslatorVisitor& v, const IR::U128& n, const IR::U128& m) {
+    const IR::U128 abs_n = v.ir.FPVectorAbs(32, n);
+    const IR::U128 abs_m = v.ir.FPVectorAbs(32, m);
+    const IR::U128 infinite = v.ir.VectorEqual(32, v.ir.VectorMaxUnsigned(32, abs_n, abs_m), v.ir.VectorBroadcast(32, v.ir.Imm32(0x7f800000)));
+    // Denormal numbers are flushed to zero
+    const IR::U128 zero = v.ir.VectorEqual(32, v.ir.VectorLogicalShiftRight(32, v.ir.VectorMinUnsigned(32, abs_n, abs_m), 23), v.ir.ZeroVector());
+    return v.ir.VectorAndNot(v.ir.FPVectorMulX(32, n, m, false), v.ir.VectorAnd(infinite, zero));
+}
+
 bool IntegerComparison(TranslatorVisitor& v, bool U, bool D, size_t sz, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm, Comparison comparison) {
     if (sz == 0b11) {
         return v.UndefinedInstruction();
@@ -317,10 +328,6 @@ bool TranslatorVisitor::asimd_VQADD(bool U, bool D, size_t sz, size_t Vn, size_t
         return UndefinedInstruction();
     }
 
-    if (sz == 0b11) {
-        return UndefinedInstruction();
-    }
-
     const size_t esize = 8 << sz;
     const auto d = ToVector(Q, Vd, D);
     const auto m = ToVector(Q, Vm, M);
@@ -428,10 +435,6 @@ bool TranslatorVisitor::asimd_VHSUB(bool U, bool D, size_t sz, size_t Vn, size_t
 
 bool TranslatorVisitor::asimd_VQSUB(bool U, bool D, size_t sz, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
     if (Q && (mcl::bit::get_bit<0>(Vd) || mcl::bit::get_bit<0>(Vn) || mcl::bit::get_bit<0>(Vm))) {
-        return UndefinedInstruction();
-    }
-
-    if (sz == 0b11) {
         return UndefinedInstruction();
     }
 
@@ -904,13 +907,16 @@ bool TranslatorVisitor::asimd_VPMIN_float(bool D, bool sz, size_t Vn, size_t Vd,
 
 bool TranslatorVisitor::asimd_VRECPS(bool D, bool sz, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
     return FloatingPointInstruction(*this, D, sz, Vn, Vd, N, Q, M, Vm, [this](const auto&, const auto& reg_n, const auto& reg_m) {
-        return ir.FPVectorRecipStepFused(32, reg_n, reg_m, false);
+        const auto two = ir.VectorBroadcast(32, ir.Imm32(0x40000000));
+        return ir.FPVectorSub(32, two, StepProduct(*this, reg_n, reg_m), false);
     });
 }
 
 bool TranslatorVisitor::asimd_VRSQRTS(bool D, bool sz, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
     return FloatingPointInstruction(*this, D, sz, Vn, Vd, N, Q, M, Vm, [this](const auto&, const auto& reg_n, const auto& reg_m) {
-        return ir.FPVectorRSqrtStepFused(32, reg_n, reg_m, false);
+        const auto three = ir.VectorBroadcast(32, ir.Imm32(0x40400000));
+        const auto half = ir.VectorBroadcast(32, ir.Imm32(0x3f000000));
+        return ir.FPVectorMul(32, half, ir.FPVectorSub(32, three, StepProduct(*this, reg_n, reg_m), false), false);
     });
 }
 

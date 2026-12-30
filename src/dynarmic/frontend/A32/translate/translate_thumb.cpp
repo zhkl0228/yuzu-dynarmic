@@ -158,6 +158,11 @@ IR::Block TranslateThumb(LocationDescriptor descriptor, TranslateCallbacks* tcb,
         }
 
         if (visitor.cond_state == ConditionalState::Break) {
+            // The block ends before this instruction, unless the block raises an exception for it
+            if (visitor.raised_exception) {
+                visitor.ir.current_location = visitor.ir.current_location.AdvancePC(static_cast<int>(visitor.current_instruction_size));
+                block.CycleCount() += ticks_for_instruction;
+            }
             break;
         }
 

@@ -703,6 +703,7 @@ void EmitIR<IR::Opcode::A32SetFpscr>(oaknut::CodeGenerator& code, EmitContext& c
     code.AND(Wscratch0, Wscratch0, 0x0000'ffff);
     code.ORR(Wscratch0, Wscratch0, Wscratch1);
     code.STR(Wscratch0, Xstate, offsetof(A32JitState, upper_location_descriptor));
+    code.MSR(oaknut::SystemReg::FPCR, Xscratch1);
 
     code.MOV(Wscratch0, 0x0800'009f);
     code.AND(Wscratch0, Wfpscr, Wscratch0);

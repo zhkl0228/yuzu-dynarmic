@@ -29,6 +29,7 @@ struct TestCase {
     u32 instruction;  // of v0, v1, v2 and v3
     const char* name;
     Elements expected;
+    Vector accumulator{~u64{0}, ~u64{0}};  // what v0 has before
 };
 
 //                       1.0     1.5     +Inf    SNaN    denorm  maximum -2.0    0.0
@@ -49,6 +50,14 @@ const std::vector test_cases{
     TestCase{0x1ee22820, "FADD H0, H1, H2", {0x4200}},
     TestCase{0x1fc20c20, "FMADD H0, H1, H2, H3", {0x0000}},
     TestCase{0x1ee1c040, "FSQRT H0, H2", {0x3da8}},
+    TestCase{0x4f1ffc20, "FCVTZS V0.8H, V1.8H, #1", {0x0002, 0x0003, 0x7fff, 0x0000, 0x0000, 0x7fff, 0xfffc, 0x0000}},
+    TestCase{0x2f1ffc20, "FCVTZU V0.4H, V1.4H, #1", {0x0002, 0x0003, 0xffff, 0x0000}},
+    TestCase{0x4f1ce420, "SCVTF V0.8H, V1.8H, #4", {0x6380, 0x63c0, 0x67c0, 0x67c0, 0x2c00, 0x67c0, 0xe400, 0x0000}},
+    TestCase{0x7f1ce440, "UCVTF H0, H2, #4", {0x6400}},
+    TestCase{0x4e22ec20, "FMLAL V0.4S, V1.4H, V2.4H", {0x0000, 0x4000, 0x0000, 0x3f40, 0x0000, 0xff80, 0x2000, 0x7fc0}, {}},
+    TestCase{0x2e22cc20, "FMLAL2 V0.2S, V1.2H, V2.2H, whose second product has a signaling NaN in V1", {0x0000, 0xff80, 0x2000, 0x7fc0}, {0x7fc00000'00000000, 0}},
+    TestCase{0x2ea2cc20, "FMLSL2 V0.2S, V1.2H, V2.2H", {0x0000, 0x7f80, 0x2000, 0xffc0}, {}},
+    TestCase{0x4f920020, "FMLAL V0.4S, V1.4H, V2.H[1]", {0x0000, 0x3f00, 0x0000, 0x3f40, 0x0000, 0x7f80, 0x2000, 0x7fc0}, {}},
 };
 
 }  // namespace
@@ -62,7 +71,7 @@ TEST_CASE("A64: Half precision", "[a64]") {
         env.code_mem_start_address = env.code_mem_start_address + env.code_mem.size() * 4;
         env.code_mem = {test_case.instruction, 0x14000000};  // B .
 
-        jit.SetVector(0, {~u64{0}, ~u64{0}});
+        jit.SetVector(0, test_case.accumulator);
         jit.SetVector(1, Pack(n1));
         jit.SetVector(2, Pack(n2));
         jit.SetVector(3, Pack(n3));
@@ -72,6 +81,37 @@ TEST_CASE("A64: Half precision", "[a64]") {
         jit.Run();
 
         REQUIRE(jit.GetVector(0) == Pack(test_case.expected));
+    }
+}
+
+TEST_CASE("A64: Half precision from a doubleword that double precision rounds", "[a64]") {
+    A64TestEnv env;
+    A64::Jit jit{A64::UserConfig{&env}};
+
+    env.code_mem.emplace_back(0x9ec24020);  // SCVTF H0, X1, #48
+    env.code_mem.emplace_back(0x9ec34022);  // UCVTF H2, X1, #48
+    env.code_mem.emplace_back(0x14000000);  // B .
+
+    //                      X1                  H0      H2
+    const std::vector<std::array<u64, 3>> cases{
+        {0x4008'0000'0000'0000, 0x7400, 0x7400},  // half way to the next, which is odd
+        {0x4008'0000'0000'0001, 0x7401, 0x7401},
+        {0xbff7'ffff'ffff'ffff, 0xf401, 0x7a00},
+        {0xbff8'0000'0000'0000, 0xf400, 0x7a00},
+        {0x0000'0000'0000'0001, 0x0000, 0x0000},
+        {0xffff'ffff'ffff'ffff, 0x8000, 0x7c00},
+    };
+    for (const auto& [integer, from_signed, from_unsigned] : cases) {
+        INFO(integer);
+
+        jit.SetRegister(1, integer);
+        jit.SetPC(0);
+
+        env.ticks_left = 3;
+        jit.Run();
+
+        REQUIRE(jit.GetVector(0) == Vector{from_signed, 0});
+        REQUIRE(jit.GetVector(2) == Vector{from_unsigned, 0});
     }
 }
 

@@ -14,6 +14,7 @@
 #include <mcl/scope_exit.hpp>
 #include <mcl/stdint.hpp>
 
+#include "dynarmic/backend/translation.h"
 #include "dynarmic/common/atomic.h"
 #include "dynarmic/interface/exclusive_monitor.h"
 #include "dynarmic/interface/halt_reason.h"
@@ -103,8 +104,9 @@ public:
 
     /// Runs code of the space.
     /// @param function gets the space, and gives why the run has halted
+    /// @param halt_reason what halts the runs of the Jit
     template<typename Function>
-    HaltReason Run(Function function) {
+    HaltReason Run(Function function, volatile u32* halt_reason) {
         const size_t level = running++;
         space_level = std::min(space_level, level);
         SCOPE_EXIT {
@@ -112,8 +114,15 @@ public:
             retired.erase(std::remove_if(retired.begin(), retired.end(), [level](const auto& each) { return each.level >= level; }), retired.end());
         };
 
+        const TranslationScope not_translating{false};
+        const auto run = [&](Space& own) {
+            const HaltReason hr = function(own);
+            own.GetTranslationFailure().Rethrow(hr, halt_reason);
+            return hr;
+        };
+
         if (level == 0 || !conf.global_monitor) {
-            return function(*space);
+            return run(*space);
         }
 
         // As if each level had a monitor
@@ -121,7 +130,7 @@ public:
         SCOPE_EXIT {
             conf.global_monitor->Resume(conf.processor_id, suspended);
         };
-        return function(*space);
+        return run(*space);
     }
 
 private:

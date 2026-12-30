@@ -17,6 +17,7 @@
 
 #include "dynarmic/backend/arm64/emit_arm64.h"
 #include "dynarmic/backend/arm64/fastmem.h"
+#include "dynarmic/backend/translation.h"
 #include "dynarmic/interface/halt_reason.h"
 #include "dynarmic/ir/basic_block.h"
 #include "dynarmic/ir/location_descriptor.h"
@@ -50,6 +51,10 @@ public:
 
     void DumpDisassembly() const;
 
+    TranslationFailure& GetTranslationFailure() {
+        return translation_failure;
+    }
+
 protected:
     virtual EmitConfig GetEmitConfig() = 0;
     virtual void RegisterNewBasicBlock(const IR::Block& block, const EmittedBlockInfo& block_info) = 0;
@@ -66,7 +71,7 @@ protected:
 #endif
     }
 
-    /// What the dispatcher goes on with: the block, or the return from the run when there is no room for one
+    /// What the dispatcher goes on with: the block, or the return from the run when there is no room for one or its translation fails
     CodePtr GetNext(IR::LocationDescriptor descriptor);
 
     size_t GetRemainingSize();
@@ -95,6 +100,7 @@ protected:
 
     ExceptionHandler exception_handler;
     FastmemManager fastmem_manager;
+    TranslationFailure translation_failure;
 
     struct PreludeInfo {
         std::ptrdiff_t end_of_prelude;

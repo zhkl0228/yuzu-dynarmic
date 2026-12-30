@@ -387,9 +387,7 @@ bool TranslatorVisitor::thumb16_ADD_reg_t2(bool d_n_hi, Reg m, Reg d_n_lo) {
 // CMP <Rn>, <Rm>
 bool TranslatorVisitor::thumb16_CMP_reg_t2(bool n_hi, Reg m, Reg n_lo) {
     const Reg n = n_hi ? (n_lo + 8) : n_lo;
-    if (n < Reg::R8 && m < Reg::R8) {
-        return UnpredictableInstruction();
-    }
+    // CPUs compare two low registers too, which the manual calls unpredictable
     if (n == Reg::PC || m == Reg::PC) {
         return UnpredictableInstruction();
     }

@@ -3,9 +3,22 @@
  * SPDX-License-Identifier: 0BSD
  */
 
+#include <variant>
+
 #include "dynarmic/frontend/A32/translate/impl/a32_translate_impl.h"
+#include "dynarmic/interface/A32/coprocessor.h"
 
 namespace Dynarmic::A32 {
+
+/// Whether there is a coprocessor that takes the instruction, which compiles says of it
+template<typename Compiles>
+static bool Takes(const TranslationOptions& options, size_t coproc_no, Compiles compiles) {
+    if (!options.coprocessors) {
+        return true;
+    }
+    const std::shared_ptr<Coprocessor>& coproc = (*options.coprocessors)[coproc_no];
+    return coproc && compiles(*coproc);
+}
 
 // CDP{2} <coproc_no>, #<opc1>, <CRd>, <CRn>, <CRm>, #<opc2>
 bool TranslatorVisitor::arm_CDP(Cond cond, size_t opc1, CoprocReg CRn, CoprocReg CRd, size_t coproc_no, size_t opc2, CoprocReg CRm) {
@@ -16,6 +29,9 @@ bool TranslatorVisitor::arm_CDP(Cond cond, size_t opc1, CoprocReg CRn, CoprocReg
     const bool two = cond == Cond::NV;
 
     if (two || ArmConditionPassed(cond)) {
+        if (!Takes(options, coproc_no, [&](Coprocessor& coproc) { return coproc.CompileInternalOperation(two, static_cast<unsigned>(opc1), CRd, CRn, CRm, static_cast<unsigned>(opc2)).has_value(); })) {
+            return UndefinedInstruction();
+        }
         ir.CoprocInternalOperation(coproc_no, two, opc1, CRd, CRn, CRm, opc2);
     }
     return true;
@@ -36,11 +52,15 @@ bool TranslatorVisitor::arm_LDC(Cond cond, bool p, bool u, bool d, bool w, Reg n
     const bool two = cond == Cond::NV;
 
     if (two || ArmConditionPassed(cond)) {
+        const bool has_option = !p && !w && u;
+        const std::optional<u8> option = has_option ? std::optional<u8>(imm8.ZeroExtend<u8>()) : std::nullopt;
+        if (!Takes(options, coproc_no, [&](Coprocessor& coproc) { return coproc.CompileLoadWords(two, d, CRd, option).has_value(); })) {
+            return UndefinedInstruction();
+        }
         const u32 imm32 = imm8.ZeroExtend() << 2;
         const bool index = p;
         const bool add = u;
         const bool wback = w;
-        const bool has_option = !p && !w && u;
         const IR::U32 reg_n = ir.GetRegister(n);
         const IR::U32 offset_address = add ? ir.Add(reg_n, ir.Imm32(imm32)) : ir.Sub(reg_n, ir.Imm32(imm32));
         const IR::U32 address = index ? offset_address : reg_n;
@@ -65,6 +85,9 @@ bool TranslatorVisitor::arm_MCR(Cond cond, size_t opc1, CoprocReg CRn, Reg t, si
     const bool two = cond == Cond::NV;
 
     if (two || ArmConditionPassed(cond)) {
+        if (!Takes(options, coproc_no, [&](Coprocessor& coproc) { return !std::holds_alternative<std::monostate>(coproc.CompileSendOneWord(two, static_cast<unsigned>(opc1), CRn, CRm, static_cast<unsigned>(opc2))); })) {
+            return UndefinedInstruction();
+        }
         ir.CoprocSendOneWord(coproc_no, two, opc1, CRn, CRm, opc2, ir.GetRegister(t));
     }
     return true;
@@ -83,6 +106,9 @@ bool TranslatorVisitor::arm_MCRR(Cond cond, Reg t2, Reg t, size_t coproc_no, siz
     const bool two = cond == Cond::NV;
 
     if (two || ArmConditionPassed(cond)) {
+        if (!Takes(options, coproc_no, [&](Coprocessor& coproc) { return !std::holds_alternative<std::monostate>(coproc.CompileSendTwoWords(two, static_cast<unsigned>(opc), CRm)); })) {
+            return UndefinedInstruction();
+        }
         ir.CoprocSendTwoWords(coproc_no, two, opc, CRm, ir.GetRegister(t), ir.GetRegister(t2));
     }
     return true;
@@ -97,6 +123,9 @@ bool TranslatorVisitor::arm_MRC(Cond cond, size_t opc1, CoprocReg CRn, Reg t, si
     const bool two = cond == Cond::NV;
 
     if (two || ArmConditionPassed(cond)) {
+        if (!Takes(options, coproc_no, [&](Coprocessor& coproc) { return !std::holds_alternative<std::monostate>(coproc.CompileGetOneWord(two, static_cast<unsigned>(opc1), CRn, CRm, static_cast<unsigned>(opc2))); })) {
+            return UndefinedInstruction();
+        }
         const auto word = ir.CoprocGetOneWord(coproc_no, two, opc1, CRn, CRm, opc2);
         if (t != Reg::PC) {
             ir.SetRegister(t, word);
@@ -121,6 +150,9 @@ bool TranslatorVisitor::arm_MRRC(Cond cond, Reg t2, Reg t, size_t coproc_no, siz
     const bool two = cond == Cond::NV;
 
     if (two || ArmConditionPassed(cond)) {
+        if (!Takes(options, coproc_no, [&](Coprocessor& coproc) { return !std::holds_alternative<std::monostate>(coproc.CompileGetTwoWords(two, static_cast<unsigned>(opc), CRm)); })) {
+            return UndefinedInstruction();
+        }
         const auto two_words = ir.CoprocGetTwoWords(coproc_no, two, opc, CRm);
         ir.SetRegister(t, ir.LeastSignificantWord(two_words));
         ir.SetRegister(t2, ir.MostSignificantWord(two_words).result);
@@ -147,11 +179,15 @@ bool TranslatorVisitor::arm_STC(Cond cond, bool p, bool u, bool d, bool w, Reg n
     const bool two = cond == Cond::NV;
 
     if (two || ArmConditionPassed(cond)) {
+        const bool has_option = !p && !w && u;
+        const std::optional<u8> option = has_option ? std::optional<u8>(imm8.ZeroExtend<u8>()) : std::nullopt;
+        if (!Takes(options, coproc_no, [&](Coprocessor& coproc) { return coproc.CompileStoreWords(two, d, CRd, option).has_value(); })) {
+            return UndefinedInstruction();
+        }
         const u32 imm32 = imm8.ZeroExtend() << 2;
         const bool index = p;
         const bool add = u;
         const bool wback = w;
-        const bool has_option = !p && !w && u;
         const IR::U32 reg_n = ir.GetRegister(n);
         const IR::U32 offset_address = add ? ir.Add(reg_n, ir.Imm32(imm32)) : ir.Sub(reg_n, ir.Imm32(imm32));
         const IR::U32 address = index ? offset_address : reg_n;

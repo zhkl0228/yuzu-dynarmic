@@ -45,8 +45,8 @@ bool CompareZero(TranslatorVisitor& v, size_t datasize, Vec Vn, Vec Vd, ThreeOpF
     return true;
 }
 
-bool Convert(TranslatorVisitor& v, size_t datasize, Vec Vn, Vec Vd, ConvertFn fn, FP::RoundingMode rounding_mode) {
-    v.V_first(datasize, Vd, (v.ir.*fn)(esize, v.V_repeated(datasize, Vn), 0, rounding_mode, true));
+bool Convert(TranslatorVisitor& v, size_t datasize, Vec Vn, Vec Vd, ConvertFn fn, FP::RoundingMode rounding_mode, size_t fbits = 0) {
+    v.V_first(datasize, Vd, (v.ir.*fn)(esize, v.V_repeated(datasize, Vn), fbits, rounding_mode, true));
     return true;
 }
 
@@ -102,7 +102,47 @@ bool MultiplyAdd(TranslatorVisitor& v, size_t datasize, const IR::U128& operand2
     v.V_first(datasize, Vd, v.ir.FPVectorMulAdd(esize, addend, subtract ? v.ir.FPVectorNeg(esize, operand1) : operand1, operand2));
     return true;
 }
+
+/// Adds the products of the numbers of one half of the operands to single precision numbers
+/// @param operand2 has the numbers of that half, which it repeats
+bool MultiplyAddLong(TranslatorVisitor& v, bool Q, size_t part, const IR::U128& operand2, Vec Vn, Vec Vd, bool subtract) {
+    const size_t datasize = VectorSize(Q);
+    const auto single = [&](const IR::U128& operand) {
+        // Exact, but it makes signaling NaNs quiet, which come before the quiet ones of the other operands. This keeps them signaling.
+        const IR::U128 converted = v.ir.FPVectorFromHalf(32, operand, FP::RoundingMode::ToNearest_TieEven);
+        const auto word = [&](u32 value) { return v.ir.VectorBroadcast(32, v.ir.Imm32(value)); };
+        const IR::U128 is_nan = v.ir.VectorGreaterSigned(32, v.ir.VectorAnd(converted, word(0x7fffffff)), word(0x7f800000));
+        const IR::U128 is_quiet = v.ir.VectorLogicalShiftLeft(32, v.ir.VectorZeroExtend(16, operand), 13);
+        return v.ir.VectorAndNot(converted, v.ir.VectorAnd(v.ir.VectorAndNot(is_nan, is_quiet), word(0x00400000)));
+    };
+    const IR::U128 operand1 = single(v.ir.VectorBroadcastElement(datasize / 2, v.ir.GetQ(Vn), part));
+    v.V_first(datasize, Vd, v.ir.FPVectorMulAdd(32, v.V_repeated(datasize, Vd), subtract ? v.ir.FPVectorNeg(32, operand1) : operand1, single(operand2)));
+    return true;
+}
+
+bool MultiplyAddLongVector(TranslatorVisitor& v, bool Q, bool sz, size_t part, Vec Vm, Vec Vn, Vec Vd, bool subtract) {
+    if (sz) {
+        return v.ReservedValue();
+    }
+    return MultiplyAddLong(v, Q, part, v.ir.VectorBroadcastElement(VectorSize(Q) / 2, v.ir.GetQ(Vm), part), Vn, Vd, subtract);
+}
+
+bool MultiplyAddLongElement(TranslatorVisitor& v, bool Q, bool sz, size_t part, const IR::U128& element, Vec Vn, Vec Vd, bool subtract) {
+    if (sz) {
+        return v.ReservedValue();
+    }
+    return MultiplyAddLong(v, Q, part, element, Vn, Vd, subtract);
+}
 }  // Anonymous namespace
+
+/// Between a half precision number and a fixed point one: the scalar and vector instructions of the shifts by immediate have immh = 0b001x
+/// for these
+bool TranslatorVisitor::ConvertHalfFixed(size_t datasize, size_t fbits, Vec Vn, Vec Vd, bool is_signed, bool to_fixed) {
+    if (to_fixed) {
+        return Convert(*this, datasize, Vn, Vd, is_signed ? &IR::IREmitter::FPVectorToSignedFixed : &IR::IREmitter::FPVectorToUnsignedFixed, FP::RoundingMode::TowardsZero, fbits);
+    }
+    return Convert(*this, datasize, Vn, Vd, is_signed ? &IR::IREmitter::FPVectorFromSignedFixed : &IR::IREmitter::FPVectorFromUnsignedFixed, ir.current_location->FPCR().RMode(), fbits);
+}
 
 bool TranslatorVisitor::FADD_1(bool Q, Vec Vm, Vec Vn, Vec Vd) {
     return ThreeOp(*this, VectorSize(Q), Vm, Vn, Vd, &IR::IREmitter::FPVectorAdd);
@@ -501,6 +541,38 @@ bool TranslatorVisitor::FMLS_elt_1(Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Ve
 
 bool TranslatorVisitor::FMLS_elt_3(bool Q, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd) {
     return MultiplyAdd(*this, VectorSize(Q), Element(*this, L, M, Vmlo, H), Vn, Vd, true);
+}
+
+bool TranslatorVisitor::FMLAL_vec_1(bool Q, bool sz, Vec Vm, Vec Vn, Vec Vd) {
+    return MultiplyAddLongVector(*this, Q, sz, 0, Vm, Vn, Vd, false);
+}
+
+bool TranslatorVisitor::FMLAL_vec_2(bool Q, bool sz, Vec Vm, Vec Vn, Vec Vd) {
+    return MultiplyAddLongVector(*this, Q, sz, 1, Vm, Vn, Vd, false);
+}
+
+bool TranslatorVisitor::FMLSL_vec_1(bool Q, bool sz, Vec Vm, Vec Vn, Vec Vd) {
+    return MultiplyAddLongVector(*this, Q, sz, 0, Vm, Vn, Vd, true);
+}
+
+bool TranslatorVisitor::FMLSL_vec_2(bool Q, bool sz, Vec Vm, Vec Vn, Vec Vd) {
+    return MultiplyAddLongVector(*this, Q, sz, 1, Vm, Vn, Vd, true);
+}
+
+bool TranslatorVisitor::FMLAL_elt_1(bool Q, bool sz, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd) {
+    return MultiplyAddLongElement(*this, Q, sz, 0, Element(*this, L, M, Vmlo, H), Vn, Vd, false);
+}
+
+bool TranslatorVisitor::FMLAL_elt_2(bool Q, bool sz, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd) {
+    return MultiplyAddLongElement(*this, Q, sz, 1, Element(*this, L, M, Vmlo, H), Vn, Vd, false);
+}
+
+bool TranslatorVisitor::FMLSL_elt_1(bool Q, bool sz, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd) {
+    return MultiplyAddLongElement(*this, Q, sz, 0, Element(*this, L, M, Vmlo, H), Vn, Vd, true);
+}
+
+bool TranslatorVisitor::FMLSL_elt_2(bool Q, bool sz, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd) {
+    return MultiplyAddLongElement(*this, Q, sz, 1, Element(*this, L, M, Vmlo, H), Vn, Vd, true);
 }
 
 }  // namespace Dynarmic::A64

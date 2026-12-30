@@ -18,6 +18,7 @@
 #include "dynarmic/backend/x64/block_of_code.h"
 #include "dynarmic/backend/x64/devirtualize.h"
 #include "dynarmic/backend/x64/jitstate_info.h"
+#include "dynarmic/backend/translation.h"
 #include "dynarmic/common/atomic.h"
 #include "dynarmic/common/x64_disassemble.h"
 #include "dynarmic/frontend/A64/translate/a64_translate.h"
@@ -88,6 +89,8 @@ public:
         if (auto block = emitter.GetBasicBlock(descriptor))
             return block->entrypoint;
 
+        const Backend::TranslationScope translating{true};
+
         block_of_code.EnsureMemoryCommitted(MINIMUM_REMAINING_CODESIZE);
 
         const auto get_code = [this](u64 vaddr) { return conf.callbacks->MemoryReadCode(vaddr); };
@@ -117,17 +120,24 @@ public:
         return block_of_code;
     }
 
+    Backend::TranslationFailure& GetTranslationFailure() {
+        return translation_failure;
+    }
+
 private:
     static constexpr size_t MINIMUM_REMAINING_CODESIZE = 1 * 1024 * 1024;
 
-    /// What the dispatcher goes on with: the block, or the return from the run when there is no room for one
+    /// What the dispatcher goes on with: the block, or the return from the run when there is no room for one or its translation fails
     static CodePtr GetNextThunk(void* thisptr, void* jit_state) {
         CodeSpace& this_ = *static_cast<CodeSpace*>(thisptr);
         if (this_.IsFull()) {
             this_.request_clear();
             return this_.block_of_code.GetForceReturnFromRunCodeAddress();
         }
-        return this_.GetOrEmit(IR::LocationDescriptor{static_cast<A64JitState*>(jit_state)->GetUniqueHash()});
+        const CodePtr next = this_.translation_failure.Catch([&] {
+            return this_.GetOrEmit(IR::LocationDescriptor{static_cast<A64JitState*>(jit_state)->GetUniqueHash()});
+        });
+        return next ? next : this_.block_of_code.GetForceReturnFromRunCodeAddress();
     }
 
     UserConfig conf;
@@ -135,6 +145,7 @@ private:
     BlockOfCode block_of_code;
     A64EmitX64 emitter;
     Optimization::PolyfillOptions polyfill_options;
+    Backend::TranslationFailure translation_failure;
 };
 
 struct Jit::Impl final {
@@ -325,7 +336,7 @@ private:
             is_executing = false;
         };
 
-        const HaltReason hr = code->Run(function);
+        const HaltReason hr = code->Run(function, &jit_state.halt_reason);
 
         PerformRequestedCacheInvalidation(hr);
 

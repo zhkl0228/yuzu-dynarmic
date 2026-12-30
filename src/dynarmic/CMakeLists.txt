@@ -6,6 +6,8 @@ add_library(dynarmic
     backend/exception_handler.h
     backend/exclusive_monitor_friend.h
     backend/shared_code.h
+    backend/translation.cpp
+    backend/translation.h
     common/always_false.h
     common/cast_util.h
     common/crypto/aes.cpp

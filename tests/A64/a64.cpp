@@ -2154,3 +2154,58 @@ TEST_CASE("A64: SQABS", "[a64]") {
     CHECK(jit.GetVector(13) == Vector{0x763E4B7043BC0AC5, 0x5FDD5D671D399E2});
     CHECK(FP::FPSR{(uint32_t)jit.GetRegister(13)}.QC() == 0);
 }
+
+TEST_CASE("A64: Scalar saturating arithmetic", "[a64]") {
+    A64TestEnv env;
+    A64::Jit jit{A64::UserConfig{&env}};
+
+    oaknut::VectorCodeGenerator code{env.code_mem, nullptr};
+    const auto save_fpsr = [&](oaknut::XReg to) {
+        code.MRS(to, oaknut::SystemReg::FPSR);
+        code.MSR(oaknut::SystemReg::FPSR, XZR);
+    };
+    code.SQADD(B2, B0, B1);
+    save_fpsr(X2);
+    code.SQSUB(H3, H0, H1);
+    save_fpsr(X3);
+    code.UQADD(S4, S0, S1);
+    save_fpsr(X4);
+    code.UQSUB(D5, D0, D1);
+    save_fpsr(X5);
+    code.SQADD(D6, D0, D1);
+    save_fpsr(X6);
+    code.SQDMULH(H7, H16, H17);
+    save_fpsr(X7);
+    code.SQDMULH(S8, S16, S17);
+    save_fpsr(X8);
+    code.SQDMULH(S9, S16, V18.S()[1]);
+    save_fpsr(X9);
+
+    jit.SetPC(0);
+    jit.SetVector(0, Vector{0x7000'0000'F000'7F70, 0xFFFF'FFFF'FFFF'FFFF});
+    jit.SetVector(1, Vector{0x1000'0000'1000'8010, 0xFFFF'FFFF'FFFF'FFFF});
+    jit.SetVector(16, Vector{0x8000'8000, 0xFFFF'FFFF'FFFF'FFFF});
+    jit.SetVector(17, Vector{0x8000'8000, 0xFFFF'FFFF'FFFF'FFFF});
+    jit.SetVector(18, Vector{0x8000'0000'0000'0001, 0xFFFF'FFFF'FFFF'FFFF});
+
+    env.ticks_left = env.code_mem.size();
+    jit.Run();
+
+    const u64 qc = 1 << 27;
+    CHECK(jit.GetVector(2) == Vector{0x7F, 0});
+    CHECK(jit.GetRegister(2) == qc);
+    CHECK(jit.GetVector(3) == Vector{0x7FFF, 0});
+    CHECK(jit.GetRegister(3) == qc);
+    CHECK(jit.GetVector(4) == Vector{0xFFFFFFFF, 0});
+    CHECK(jit.GetRegister(4) == qc);
+    CHECK(jit.GetVector(5) == Vector{0x6000'0000'DFFF'FF60, 0});
+    CHECK(jit.GetRegister(5) == 0);
+    CHECK(jit.GetVector(6) == Vector{0x7FFF'FFFF'FFFF'FFFF, 0});
+    CHECK(jit.GetRegister(6) == qc);
+    CHECK(jit.GetVector(7) == Vector{0x7FFF, 0});
+    CHECK(jit.GetRegister(7) == qc);
+    CHECK(jit.GetVector(8) == Vector{0x7FFF'0000, 0});
+    CHECK(jit.GetRegister(8) == 0);
+    CHECK(jit.GetVector(9) == Vector{0x7FFF'8000, 0});
+    CHECK(jit.GetRegister(9) == 0);
+}
