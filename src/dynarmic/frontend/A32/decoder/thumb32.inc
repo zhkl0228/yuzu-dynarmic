@@ -19,8 +19,20 @@ INST(thumb32_LDRD_lit_1,     "LDRD (lit)",               "11101000U1111111ttttss
 INST(thumb32_LDRD_lit_2,     "LDRD (lit)",               "11101001U1W11111ttttssssiiiiiiii")
 INST(thumb32_LDRD_imm_1,     "LDRD (imm)",               "11101000U111nnnnttttssssiiiiiiii")
 INST(thumb32_LDRD_imm_2,     "LDRD (imm)",               "11101001U1W1nnnnttttssssiiiiiiii")
+INST(thumb32_STLB,           "STLB",                     "111010001100nnnntttt111110001111") // v8
+INST(thumb32_STLH,           "STLH",                     "111010001100nnnntttt111110011111") // v8
 INST(thumb32_STL,            "STL",                      "111010001100nnnntttt111110101111") // v8
+INST(thumb32_LDAB,           "LDAB",                     "111010001101nnnntttt111110001111") // v8
+INST(thumb32_LDAH,           "LDAH",                     "111010001101nnnntttt111110011111") // v8
 INST(thumb32_LDA,            "LDA",                      "111010001101nnnntttt111110101111") // v8
+INST(thumb32_STLEXB,         "STLEXB",                   "111010001100nnnntttt11111100dddd") // v8
+INST(thumb32_STLEXH,         "STLEXH",                   "111010001100nnnntttt11111101dddd") // v8
+INST(thumb32_STLEX,          "STLEX",                    "111010001100nnnntttt11111110dddd") // v8
+INST(thumb32_STLEXD,         "STLEXD",                   "111010001100nnnnttttuuuu1111dddd") // v8
+INST(thumb32_LDAEXB,         "LDAEXB",                   "111010001101nnnntttt111111001111") // v8
+INST(thumb32_LDAEXH,         "LDAEXH",                   "111010001101nnnntttt111111011111") // v8
+INST(thumb32_LDAEX,          "LDAEX",                    "111010001101nnnntttt111111101111") // v8
+INST(thumb32_LDAEXD,         "LDAEXD",                   "111010001101nnnnttttuuuu11111111") // v8
 INST(thumb32_STREXB,         "STREXB",                   "111010001100nnnntttt11110100dddd")
 INST(thumb32_STREXH,         "STREXH",                   "111010001100nnnntttt11110101dddd")
 INST(thumb32_STREXD,         "STREXD",                   "111010001100nnnnttttuuuu0111dddd")
@@ -251,6 +263,8 @@ INST(thumb32_RBIT,           "RBIT",                     "111110101001nnnn1111dd
 INST(thumb32_REVSH,          "REVSH",                    "111110101001nnnn1111dddd1011mmmm")
 INST(thumb32_SEL,            "SEL",                      "111110101010nnnn1111dddd1000mmmm")
 INST(thumb32_CLZ,            "CLZ",                      "111110101011nnnn1111dddd1000mmmm")
+INST(thumb32_CRC32,          "CRC32",                    "111110101100nnnn1111dddd10zzmmmm") // v8
+INST(thumb32_CRC32C,         "CRC32C",                   "111110101101nnnn1111dddd10zzmmmm") // v8
 
 // Multiply, Multiply Accumulate, and Absolute Difference
 INST(thumb32_MUL,            "MUL",                      "111110110000nnnn1111dddd0000mmmm")

@@ -92,4 +92,14 @@ bool TranslatorVisitor::arm_CRC32C(Cond cond, Imm<2> sz, Reg n, Reg d, Reg m) {
     return CRC32Variant(*this, cond, sz, n, d, m, CRCType::Castagnoli);
 }
 
+// CRC32{B,H,W}{<q>} <Rd>, <Rn>, <Rm>
+bool TranslatorVisitor::thumb32_CRC32(Reg n, Reg d, Imm<2> sz, Reg m) {
+    return CRC32Variant(*this, Cond::AL, sz, n, d, m, CRCType::ISO);
+}
+
+// CRC32C{B,H,W}{<q>} <Rd>, <Rn>, <Rm>
+bool TranslatorVisitor::thumb32_CRC32C(Reg n, Reg d, Imm<2> sz, Reg m) {
+    return CRC32Variant(*this, Cond::AL, sz, n, d, m, CRCType::Castagnoli);
+}
+
 }  // namespace Dynarmic::A32

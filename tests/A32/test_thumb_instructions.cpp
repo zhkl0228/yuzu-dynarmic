@@ -4,10 +4,12 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <mcl/stdint.hpp>
 
 #include "./testenv.h"
 #include "dynarmic/interface/A32/a32.h"
+#include "dynarmic/interface/exclusive_monitor.h"
 
 static Dynarmic::A32::UserConfig GetUserConfig(ThumbTestEnv* testenv) {
     Dynarmic::A32::UserConfig user_config;
@@ -251,4 +253,92 @@ TEST_CASE("thumb: Opt Failure: Get/Set Elimination for Flags 2", "[thumb]") {
                                           0x3b9ffb23, 0x0a92ef93, 0x38dee619, 0xc0e95e81, 0x6a448690, 0xc2d4d6b9, 0xe93600b9, 0x0000000a};
     REQUIRE(jit.Regs() == expected);
     REQUIRE(jit.Cpsr() == 0x200001f0);
+}
+
+namespace {
+class ExclusiveThumbTestEnv final : public ThumbTestEnv {
+public:
+    bool MemoryWriteExclusive8(u32 vaddr, u8 value, u8 expected) override {
+        return MemoryRead8(vaddr) == expected && (MemoryWrite8(vaddr, value), true);
+    }
+    bool MemoryWriteExclusive16(u32 vaddr, u16 value, u16 expected) override {
+        return MemoryRead16(vaddr) == expected && (MemoryWrite16(vaddr, value), true);
+    }
+    bool MemoryWriteExclusive32(u32 vaddr, u32 value, u32 expected) override {
+        return MemoryRead32(vaddr) == expected && (MemoryWrite32(vaddr, value), true);
+    }
+    bool MemoryWriteExclusive64(u32 vaddr, u64 value, u64 expected) override {
+        return MemoryRead64(vaddr) == expected && (MemoryWrite64(vaddr, value), true);
+    }
+};
+}  // namespace
+
+TEST_CASE("thumb: ordered loads and stores (v8)", "[thumb]") {
+    ExclusiveThumbTestEnv test_env;
+    Dynarmic::ExclusiveMonitor monitor{1};
+    auto user_config = GetUserConfig(&test_env);
+    user_config.global_monitor = &monitor;
+    Dynarmic::A32::Jit jit{user_config};
+
+    struct Case {
+        u16 load;
+        u16 store;      // of r2, and r3 with a doubleword
+        u64 loaded;     // in r6, and r7 with a doubleword
+        u64 stored;
+        bool exclusive;  // the store leaves in r4 whether it failed
+    };
+    const Case c = GENERATE(Case{0x6f8f, 0x2f8f, 0x00, 0x13121188, false},          // ldab, stlb
+                            Case{0x6f9f, 0x2f9f, 0x1100, 0x13127788, false},        // ldah, stlh
+                            Case{0x6faf, 0x2faf, 0x13121100, 0x55667788, false},    // lda, stl
+                            Case{0x6fcf, 0x2fc4, 0x00, 0x13121188, true},           // ldaexb, stlexb
+                            Case{0x6fdf, 0x2fd4, 0x1100, 0x13127788, true},         // ldaexh, stlexh
+                            Case{0x6fef, 0x2fe4, 0x13121100, 0x55667788, true},     // ldaex, stlex
+                            Case{0x67ff, 0x23f4, 0x1716151413121100, 0x1122334455667788, true});  // ldaexd, stlexd
+    test_env.MemoryWrite64(0x1000, 0x1716151413121100);
+    test_env.code_mem = {
+        0xe8d1, c.load,   // from [r1]
+        0xe8c1, c.store,  // to [r1]
+        0xe8c1, c.store,  // which an exclusive one can only do once
+        0xe7fe,           // b +#0
+    };
+
+    jit.Regs() = {0, 0x1000, 0x55667788, 0x11223344, 0xaa, 0, 0, 0};
+    jit.SetCpsr(0x00000030);  // Thumb, User-mode
+
+    test_env.ticks_left = 4;
+    jit.Run();
+
+    REQUIRE(jit.Regs()[6] == static_cast<u32>(c.loaded));
+    REQUIRE(jit.Regs()[7] == static_cast<u32>(c.loaded >> 32));
+    REQUIRE(jit.Regs()[4] == (c.exclusive ? 1 : 0xaa));
+    const bool is_dual = c.loaded >> 32 != 0;
+    REQUIRE((is_dual ? test_env.MemoryRead64(0x1000) : test_env.MemoryRead32(0x1000)) == c.stored);
+}
+
+TEST_CASE("thumb: crc32 (v8)", "[thumb]") {
+    ThumbTestEnv test_env;
+    Dynarmic::A32::Jit jit{GetUserConfig(&test_env)};
+    test_env.code_mem = {
+        0xfac1, 0xf382,  // crc32b r3, r1, r2
+        0xfac1, 0xf492,  // crc32h r4, r1, r2
+        0xfac1, 0xf5a2,  // crc32w r5, r1, r2
+        0xfad1, 0xf682,  // crc32cb r6, r1, r2
+        0xfad1, 0xf792,  // crc32ch r7, r1, r2
+        0xfad1, 0xf8a2,  // crc32cw r8, r1, r2
+        0xe7fe,          // b +#0
+    };
+
+    jit.Regs()[1] = 0x12345678;
+    jit.Regs()[2] = 0xdeadbeef;
+    jit.SetCpsr(0x00000030);  // Thumb, User-mode
+
+    test_env.ticks_left = 7;
+    jit.Run();
+
+    REQUIRE(jit.Regs()[3] == 0x6e7932b1);
+    REQUIRE(jit.Regs()[4] == 0x90d164a3);
+    REQUIRE(jit.Regs()[5] == 0xb537e7cd);
+    REQUIRE(jit.Regs()[6] == 0x4670acaa);
+    REQUIRE(jit.Regs()[7] == 0xd78220dc);
+    REQUIRE(jit.Regs()[8] == 0xf3ed4b20);
 }

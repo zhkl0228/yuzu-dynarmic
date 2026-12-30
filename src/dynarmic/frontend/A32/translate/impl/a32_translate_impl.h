@@ -498,6 +498,12 @@ struct TranslatorVisitor final {
 
     // thumb32 load/store dual, load/store exclusive, table branch instructions
     bool thumb32_LDA(Reg n, Reg t);
+    bool thumb32_LDAB(Reg n, Reg t);
+    bool thumb32_LDAH(Reg n, Reg t);
+    bool thumb32_LDAEX(Reg n, Reg t);
+    bool thumb32_LDAEXB(Reg n, Reg t);
+    bool thumb32_LDAEXD(Reg n, Reg t, Reg t2);
+    bool thumb32_LDAEXH(Reg n, Reg t);
     bool thumb32_LDRD_imm_1(bool U, Reg n, Reg t, Reg t2, Imm<8> imm8);
     bool thumb32_LDRD_imm_2(bool U, bool W, Reg n, Reg t, Reg t2, Imm<8> imm8);
     bool thumb32_LDRD_lit_1(bool U, Reg t, Reg t2, Imm<8> imm8);
@@ -509,6 +515,12 @@ struct TranslatorVisitor final {
     bool thumb32_LDREXB(Reg n, Reg t);
     bool thumb32_LDREXH(Reg n, Reg t);
     bool thumb32_STL(Reg n, Reg t);
+    bool thumb32_STLB(Reg n, Reg t);
+    bool thumb32_STLH(Reg n, Reg t);
+    bool thumb32_STLEX(Reg n, Reg t, Reg d);
+    bool thumb32_STLEXB(Reg n, Reg t, Reg d);
+    bool thumb32_STLEXD(Reg n, Reg t, Reg t2, Reg d);
+    bool thumb32_STLEXH(Reg n, Reg t, Reg d);
     bool thumb32_STREX(Reg n, Reg t, Reg d, Imm<8> imm8);
     bool thumb32_STREXB(Reg n, Reg t, Reg d);
     bool thumb32_STREXD(Reg n, Reg t, Reg t2, Reg d);
@@ -679,6 +691,8 @@ struct TranslatorVisitor final {
 
     // thumb32 miscellaneous instructions
     bool thumb32_CLZ(Reg n, Reg d, Reg m);
+    bool thumb32_CRC32(Reg n, Reg d, Imm<2> sz, Reg m);
+    bool thumb32_CRC32C(Reg n, Reg d, Imm<2> sz, Reg m);
     bool thumb32_QADD(Reg n, Reg d, Reg m);
     bool thumb32_QDADD(Reg n, Reg d, Reg m);
     bool thumb32_QDSUB(Reg n, Reg d, Reg m);
