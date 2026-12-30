@@ -19,7 +19,8 @@ namespace {
 constexpr u32 ReturnSvc = 0xffff;
 constexpr u64 HookedAddress = 0x3000;
 
-/// SVC #0xffff ends a run, any other calls on_callback, as a load from HookedAddress does. A run can begin there.
+/// SVC #0xffff ends a run, any other calls on_callback, as a load from HookedAddress and an exclusive store to it do. A
+/// run can begin there.
 class NestedEnv final : public A64TestEnv {
 public:
     explicit NestedEnv(size_t code_cache_size = 0) {
@@ -59,6 +60,13 @@ public:
             Callback();
         }
         return A64TestEnv::MemoryRead64(vaddr);
+    }
+
+    bool MemoryWriteExclusive64(u64 vaddr, std::uint64_t value, std::uint64_t expected) override {
+        if (vaddr == HookedAddress) {
+            Callback();
+        }
+        return A64TestEnv::MemoryWriteExclusive64(vaddr, value, expected);
     }
 
     u64 Call(u64 pc, u64 argument) {
@@ -217,4 +225,40 @@ TEST_CASE("A64: An exclusive access goes on after a nested run", "[a64]") {
     REQUIRE(env.Call(0, 41) == 0);
     REQUIRE(env.MemoryRead64(0x1000) == 42);
     REQUIRE(env.MemoryRead64(0x2000) == 7);
+}
+
+TEST_CASE("A64: Runs nested in the callbacks of an exclusive access have the monitor", "[a64]") {
+    NestedEnv env;
+    env.code_mem = {
+        0xd2860001,  // MOV X1, #0x3000
+        0xc85f7c22,  // LDXR X2, [X1]
+        0x91000442,  // ADD X2, X2, #1
+        0xc8037c22,  // STXR W3, X2, [X1]
+        0xaa0303e0,  // MOV X0, X3
+        0xd41fffe1,  // SVC #0xffff
+        0x14000000,  // B .
+
+        0xd2840001,  // MOV X1, #0x2000
+        0xc85f7c22,  // LDXR X2, [X1]
+        0x91000442,  // ADD X2, X2, #1
+        0xc8037c22,  // STXR W3, X2, [X1]
+        0xaa0303e0,  // MOV X0, X3
+        0xd41fffe1,  // SVC #0xffff
+        0x14000000,  // B .
+    };
+    env.MemoryWrite64(HookedAddress, 41);
+    env.MemoryWrite64(0x2000, 0);
+    size_t calls = 0;
+    env.on_callback = [&] {
+        calls++;
+        if (env.level == 1) {
+            REQUIRE(env.Call(0, 0) == 0);  // The same access, whose callbacks begin runs too
+        }
+        REQUIRE(env.Call(28, 0) == 0);
+    };
+    REQUIRE(env.Call(0, 0) == 0);
+    REQUIRE(calls == 2 + 2 * 2);
+    REQUIRE(env.A64TestEnv::MemoryRead64(0x2000) == calls);
+    // The load has the value that the runs in its callback stored, and the store replaces that of the runs in its own
+    REQUIRE(env.A64TestEnv::MemoryRead64(HookedAddress) == 43);
 }

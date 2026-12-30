@@ -37,7 +37,9 @@ public:
 
         Lock();
         exclusive_addresses[processor_id] = masked_address;
+        operating_processor = processor_id;
         const T value = op();
+        operating_processor = NO_PROCESSOR;
         std::memcpy(exclusive_values[processor_id].data(), &value, sizeof(T));
         Unlock();
         return value;
@@ -56,31 +58,44 @@ public:
 
         T saved_value;
         std::memcpy(&saved_value, exclusive_values[processor_id].data(), sizeof(T));
+        operating_processor = processor_id;
         const bool result = op(saved_value);
+        operating_processor = NO_PROCESSOR;
 
         Unlock();
         return result;
     }
 
-    /// What ReadAndMark leaves for a processor
-    struct Mark {
+    /// What a processor goes on with after it has done something else
+    struct Suspended {
         VAddr address;
         Vector value;
+        bool operating;
     };
 
-    /// Gets the mark of a processor, for it to do something else before it goes on with SetMark.
-    Mark GetMark(size_t processor_id) {
-        Lock();
-        const Mark mark{exclusive_addresses[processor_id], exclusive_values[processor_id]};
+    /// Lets a processor do something else before it goes on with Resume, also in the operation of ReadAndMark or
+    /// DoExclusiveOperation, which has the monitor locked otherwise.
+    Suspended Suspend(size_t processor_id) {
+        const bool operating = operating_processor == processor_id;
+        if (operating) {
+            operating_processor = NO_PROCESSOR;
+        } else {
+            Lock();
+        }
+        const Suspended suspended{exclusive_addresses[processor_id], exclusive_values[processor_id], operating};
         Unlock();
-        return mark;
+        return suspended;
     }
 
-    void SetMark(size_t processor_id, const Mark& mark) {
+    void Resume(size_t processor_id, const Suspended& suspended) {
         Lock();
-        exclusive_addresses[processor_id] = mark.address;
-        exclusive_values[processor_id] = mark.value;
-        Unlock();
+        exclusive_addresses[processor_id] = suspended.address;
+        exclusive_values[processor_id] = suspended.value;
+        if (suspended.operating) {
+            operating_processor = processor_id;
+        } else {
+            Unlock();
+        }
     }
 
     /// Unmark everything.
@@ -101,7 +116,10 @@ private:
 
     static constexpr VAddr RESERVATION_GRANULE_MASK = 0xFFFF'FFFF'FFFF'FFFFull;
     static constexpr VAddr INVALID_EXCLUSIVE_ADDRESS = 0xDEAD'DEAD'DEAD'DEADull;
+    static constexpr size_t NO_PROCESSOR = static_cast<size_t>(-1);
     SpinLock lock;
+    /// The one that has the lock for an operation, which can call back
+    std::atomic<size_t> operating_processor{NO_PROCESSOR};
     std::vector<VAddr> exclusive_addresses;
     std::vector<Vector> exclusive_values;
 };

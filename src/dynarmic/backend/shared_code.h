@@ -117,9 +117,9 @@ public:
         }
 
         // As if each level had a monitor
-        const ExclusiveMonitor::Mark mark = conf.global_monitor->GetMark(conf.processor_id);
+        const ExclusiveMonitor::Suspended suspended = conf.global_monitor->Suspend(conf.processor_id);
         SCOPE_EXIT {
-            conf.global_monitor->SetMark(conf.processor_id, mark);
+            conf.global_monitor->Resume(conf.processor_id, suspended);
         };
         return function(*space);
     }
