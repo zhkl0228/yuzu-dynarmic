@@ -71,6 +71,10 @@ protected:
 
     size_t GetRemainingSize();
     EmittedBlockInfo Emit(IR::Block ir_block);
+    /// The same as a function of the prelude for an exclusive write, but with the arguments in the scratch registers, or the
+    /// value in Q0, and the result in the first of them. It keeps all others.
+    void* EmitWrappedExclusiveWrite(const void* exclusive_write);
+
     void Link(EmittedBlockInfo& block);
     void LinkBlockLinks(const CodePtr entry_point, const CodePtr target_ptr, const std::vector<BlockRelocation>& block_relocations_list);
     void RelinkForDescriptor(IR::LocationDescriptor target_descriptor, CodePtr target_ptr);
@@ -131,6 +135,11 @@ protected:
         void* exclusive_write_memory_32;
         void* exclusive_write_memory_64;
         void* exclusive_write_memory_128;
+        void* wrapped_exclusive_write_memory_8;
+        void* wrapped_exclusive_write_memory_16;
+        void* wrapped_exclusive_write_memory_32;
+        void* wrapped_exclusive_write_memory_64;
+        void* wrapped_exclusive_write_memory_128;
 
         void* call_svc;
         void* exception_raised;

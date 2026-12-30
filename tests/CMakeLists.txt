@@ -13,6 +13,7 @@ if ("A32" IN_LIST DYNARMIC_FRONTENDS)
         A32/test_arm_disassembler.cpp
         A32/test_arm_instructions.cpp
         A32/test_coprocessor.cpp
+        A32/test_exclusive_page_table.cpp
         A32/test_nested_runs.cpp
         A32/test_svc.cpp
         A32/test_thumb_instructions.cpp
@@ -26,6 +27,7 @@ if ("A64" IN_LIST DYNARMIC_FRONTENDS)
 
     target_sources(dynarmic_tests PRIVATE
         A64/a64.cpp
+        A64/exclusive_page_table.cpp
         A64/fibonacci.cpp
         A64/fp_half_precision.cpp
         A64/fp_min_max.cpp

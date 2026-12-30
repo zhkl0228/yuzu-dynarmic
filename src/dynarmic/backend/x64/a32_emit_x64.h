@@ -120,6 +120,11 @@ protected:
     void EmitExclusiveReadMemory(A32EmitContext& ctx, IR::Inst* inst);
     template<std::size_t bitsize, auto callback>
     void EmitExclusiveWriteMemory(A32EmitContext& ctx, IR::Inst* inst);
+    bool HasExclusivePageTable() const;
+    template<std::size_t bitsize>
+    void EmitExclusiveReadMemoryPageTable(A32EmitContext& ctx, IR::Inst* inst);
+    template<std::size_t bitsize>
+    void EmitExclusiveWriteMemoryPageTable(A32EmitContext& ctx, IR::Inst* inst);
     template<std::size_t bitsize, auto callback>
     void EmitExclusiveReadMemoryInline(A32EmitContext& ctx, IR::Inst* inst);
     template<std::size_t bitsize, auto callback>

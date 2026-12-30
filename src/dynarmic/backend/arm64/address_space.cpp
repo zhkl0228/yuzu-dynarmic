@@ -141,6 +141,20 @@ EmittedBlockInfo AddressSpace::Emit(IR::Block block) {
     return block_info;
 }
 
+void* AddressSpace::EmitWrappedExclusiveWrite(const void* exclusive_write) {
+    using namespace oaknut::util;
+
+    void* target = code.xptr<void*>();
+    ABI_PushRegisters(code, ABI_CALLER_SAVE, 0);
+    code.MOV(X1, Xscratch0);
+    code.MOV(X2, Xscratch1);
+    code.BL(exclusive_write);
+    code.MOV(Xscratch0, X0);
+    ABI_PopRegisters(code, ABI_CALLER_SAVE, 0);
+    code.RET();
+    return target;
+}
+
 void AddressSpace::Link(EmittedBlockInfo& block_info) {
     using namespace oaknut;
     using namespace oaknut::util;
@@ -245,6 +259,21 @@ void AddressSpace::Link(EmittedBlockInfo& block_info) {
             break;
         case LinkTarget::ExclusiveWriteMemory128:
             c.BL(prelude_info.exclusive_write_memory_128);
+            break;
+        case LinkTarget::WrappedExclusiveWriteMemory8:
+            c.BL(prelude_info.wrapped_exclusive_write_memory_8);
+            break;
+        case LinkTarget::WrappedExclusiveWriteMemory16:
+            c.BL(prelude_info.wrapped_exclusive_write_memory_16);
+            break;
+        case LinkTarget::WrappedExclusiveWriteMemory32:
+            c.BL(prelude_info.wrapped_exclusive_write_memory_32);
+            break;
+        case LinkTarget::WrappedExclusiveWriteMemory64:
+            c.BL(prelude_info.wrapped_exclusive_write_memory_64);
+            break;
+        case LinkTarget::WrappedExclusiveWriteMemory128:
+            c.BL(prelude_info.wrapped_exclusive_write_memory_128);
             break;
         case LinkTarget::CallSVC:
             c.BL(prelude_info.call_svc);

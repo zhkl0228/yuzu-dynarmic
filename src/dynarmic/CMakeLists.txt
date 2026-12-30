@@ -4,6 +4,7 @@ add_library(dynarmic
     backend/block_range_information.cpp
     backend/block_range_information.h
     backend/exception_handler.h
+    backend/exclusive_monitor_friend.h
     backend/shared_code.h
     common/always_false.h
     common/cast_util.h
@@ -302,7 +303,6 @@ if ("x86_64" IN_LIST ARCHITECTURE)
         backend/x64/emit_x64_vector_floating_point.cpp
         backend/x64/emit_x64_vector_saturation.cpp
         backend/x64/exclusive_monitor.cpp
-        backend/x64/exclusive_monitor_friend.h
         backend/x64/host_feature.h
         backend/x64/hostloc.cpp
         backend/x64/hostloc.h

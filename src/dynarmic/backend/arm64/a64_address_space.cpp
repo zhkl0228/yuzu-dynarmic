@@ -13,6 +13,7 @@
 #include "dynarmic/backend/arm64/emit_arm64.h"
 #include "dynarmic/backend/arm64/host_feature.h"
 #include "dynarmic/backend/arm64/stack_layout.h"
+#include "dynarmic/backend/exclusive_monitor_friend.h"
 #include "dynarmic/common/cast_util.h"
 #include "dynarmic/frontend/A64/a64_location_descriptor.h"
 #include "dynarmic/frontend/A64/translate/a64_translate.h"
@@ -404,6 +405,11 @@ void A64AddressSpace::EmitPrelude() {
     prelude_info.exclusive_write_memory_32 = EmitExclusiveWriteCallTrampoline<&A64::UserCallbacks::MemoryWriteExclusive32, u32>(code, conf);
     prelude_info.exclusive_write_memory_64 = EmitExclusiveWriteCallTrampoline<&A64::UserCallbacks::MemoryWriteExclusive64, u64>(code, conf);
     prelude_info.exclusive_write_memory_128 = EmitExclusiveWrite128CallTrampoline(code, conf);
+    prelude_info.wrapped_exclusive_write_memory_8 = EmitWrappedExclusiveWrite(prelude_info.exclusive_write_memory_8);
+    prelude_info.wrapped_exclusive_write_memory_16 = EmitWrappedExclusiveWrite(prelude_info.exclusive_write_memory_16);
+    prelude_info.wrapped_exclusive_write_memory_32 = EmitWrappedExclusiveWrite(prelude_info.exclusive_write_memory_32);
+    prelude_info.wrapped_exclusive_write_memory_64 = EmitWrappedExclusiveWrite(prelude_info.exclusive_write_memory_64);
+    prelude_info.wrapped_exclusive_write_memory_128 = EmitWrappedExclusiveWrite(prelude_info.exclusive_write_memory_128);
     prelude_info.call_svc = EmitCallTrampoline<&A64::UserCallbacks::CallSVC>(code, conf.callbacks);
     prelude_info.exception_raised = EmitCallTrampoline<&A64::UserCallbacks::ExceptionRaised>(code, conf.callbacks);
     prelude_info.interpreter_fallback = EmitCallTrampoline<&A64::UserCallbacks::InterpreterFallback>(code, conf.callbacks);
@@ -568,6 +574,8 @@ void A64AddressSpace::EmitPrelude() {
 }
 
 EmitConfig A64AddressSpace::GetEmitConfig() {
+    // A monitor of one processor needs no lock, and has nobody else to tell of a write
+    const bool has_monitor = conf.global_monitor && GetExclusiveMonitorProcessorCount(conf.global_monitor) == 1;
     return EmitConfig{
         .optimizations = conf.unsafe_optimizations ? conf.optimizations : conf.optimizations & all_safe_optimizations,
 
@@ -591,6 +599,9 @@ EmitConfig A64AddressSpace::GetEmitConfig() {
         .absolute_offset_page_table = conf.absolute_offset_page_table,
         .detect_misaligned_access_via_page_table = conf.detect_misaligned_access_via_page_table,
         .only_detect_misalignment_via_page_table_on_page_boundary = conf.only_detect_misalignment_via_page_table_on_page_boundary,
+
+        .exclusive_address = has_monitor ? GetExclusiveMonitorAddressPointer(conf.global_monitor, conf.processor_id) : nullptr,
+        .exclusive_value = has_monitor ? GetExclusiveMonitorValuePointer(conf.global_monitor, conf.processor_id) : nullptr,
 
         .fastmem_pointer = conf.fastmem_pointer,
         .recompile_on_fastmem_failure = conf.recompile_on_fastmem_failure,

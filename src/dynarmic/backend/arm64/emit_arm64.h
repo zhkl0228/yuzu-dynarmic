@@ -73,6 +73,11 @@ enum class LinkTarget {
     ExclusiveWriteMemory32,
     ExclusiveWriteMemory64,
     ExclusiveWriteMemory128,
+    WrappedExclusiveWriteMemory8,
+    WrappedExclusiveWriteMemory16,
+    WrappedExclusiveWriteMemory32,
+    WrappedExclusiveWriteMemory64,
+    WrappedExclusiveWriteMemory128,
     CallSVC,
     ExceptionRaised,
     InterpreterFallback,
@@ -134,6 +139,10 @@ struct EmitConfig {
     bool absolute_offset_page_table;
     u8 detect_misaligned_access_via_page_table;
     bool only_detect_misalignment_via_page_table_on_page_boundary;
+
+    // Exclusive monitor: where it has the address and the value of a load, null for all exclusive accesses to be calls
+    u64* exclusive_address;
+    std::array<u64, 2>* exclusive_value;
 
     // Fastmem
     std::optional<u64> fastmem_pointer;

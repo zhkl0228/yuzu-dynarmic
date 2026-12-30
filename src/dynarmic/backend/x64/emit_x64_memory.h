@@ -7,9 +7,9 @@
 #include <mcl/bit_cast.hpp>
 #include <xbyak/xbyak.h>
 
+#include "dynarmic/backend/exclusive_monitor_friend.h"
 #include "dynarmic/backend/x64/a32_emit_x64.h"
 #include "dynarmic/backend/x64/a64_emit_x64.h"
-#include "dynarmic/backend/x64/exclusive_monitor_friend.h"
 #include "dynarmic/common/spin_lock_x64.h"
 #include "dynarmic/interface/exclusive_monitor.h"
 #include "dynarmic/ir/acc_type.h"
@@ -30,6 +30,18 @@ constexpr size_t page_mask = (1 << page_bits) - 1;
 
 [[maybe_unused]] A64::VAddr MonitorAddress(const A64::UserConfig& conf, A64::VAddr vaddr) {
     return conf.ignore_top_byte ? vaddr & mcl::bit::ones<u64>(56) : vaddr;
+}
+
+[[maybe_unused]] void EmitMonitorAddress(BlockOfCode& code, A32EmitContext&, Xbyak::Reg64 address, Xbyak::Reg64 vaddr) {
+    code.mov(address.cvt32(), vaddr.cvt32());
+}
+
+[[maybe_unused]] void EmitMonitorAddress(BlockOfCode& code, A64EmitContext& ctx, Xbyak::Reg64 address, Xbyak::Reg64 vaddr) {
+    code.mov(address, vaddr);
+    if (ctx.conf.ignore_top_byte) {
+        code.shl(address, 8);
+        code.shr(address, 8);
+    }
 }
 
 template<typename EmitContext>

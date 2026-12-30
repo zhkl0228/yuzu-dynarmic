@@ -128,6 +128,22 @@ LinkTarget ExclusiveWriteMemoryLinkTarget(size_t bitsize) {
     UNREACHABLE();
 }
 
+LinkTarget WrappedExclusiveWriteMemoryLinkTarget(size_t bitsize) {
+    switch (bitsize) {
+    case 8:
+        return LinkTarget::WrappedExclusiveWriteMemory8;
+    case 16:
+        return LinkTarget::WrappedExclusiveWriteMemory16;
+    case 32:
+        return LinkTarget::WrappedExclusiveWriteMemory32;
+    case 64:
+        return LinkTarget::WrappedExclusiveWriteMemory64;
+    case 128:
+        return LinkTarget::WrappedExclusiveWriteMemory128;
+    }
+    UNREACHABLE();
+}
+
 template<size_t bitsize>
 void CallbackOnlyEmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
@@ -506,6 +522,165 @@ void InlinePageTableEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ct
     code.l(*end);
 }
 
+// Outputs Xscratch1 = what the exclusive monitor has for the address
+void EmitMonitorAddress(oaknut::CodeGenerator& code, EmitContext& ctx, oaknut::XReg Xaddr) {
+    if (ctx.conf.page_table_address_space_bits == 32) {
+        code.MOV(Wscratch1, Xaddr.toW());
+    } else if (ctx.conf.ignore_top_byte) {
+        code.UBFX(Xscratch1, Xaddr, 0, 56);
+    } else {
+        code.MOV(Xscratch1, Xaddr);
+    }
+}
+
+// The same as ExclusiveMonitor::ReadAndMark, for the only processor of the monitor
+template<size_t bitsize>
+void InlinePageTableEmitExclusiveReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Xaddr = ctx.reg_alloc.ReadX(args[1]);
+    auto Rvalue = [&] {
+        if constexpr (bitsize == 128) {
+            return ctx.reg_alloc.WriteQ(inst);
+        } else {
+            return ctx.reg_alloc.WriteReg<std::max<std::size_t>(bitsize, 32)>(inst);
+        }
+    }();
+    const bool ordered = IsOrdered(args[2].GetImmediateAccType());
+    ctx.fpsr.Spill();
+    ctx.reg_alloc.SpillFlags();
+    RegAlloc::Realize(Xaddr, Rvalue);
+
+    SharedLabel fallback = GenSharedLabel(), end = GenSharedLabel();
+
+    const auto [Xbase, Xoffset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx, Xaddr, fallback, false);
+    EmitMemoryLdr<bitsize>(code, Rvalue->index(), Xbase, Xoffset, ordered);
+
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end] {
+        code.l(*fallback);
+        ctx.conf.emit_store_access_pc(code, ctx, inst);
+        code.STRB(WZR, Xstate, ctx.conf.state_exclusive_state_offset); // a read that aborts marks nothing
+        code.MOV(Xscratch0, Xaddr);
+        EmitRelocation(code, ctx, WrappedReadMemoryLinkTarget(bitsize));
+        if (ordered) {
+            code.DMB(oaknut::BarrierOp::ISH);
+        }
+        if constexpr (bitsize == 128) {
+            code.MOV(Rvalue.B16(), Q0.B16());
+        } else {
+            code.MOV(Rvalue.toX(), Xscratch0);
+        }
+        ctx.conf.emit_check_memory_abort(code, ctx, inst, *end);
+        code.B(*end);
+    });
+
+    code.l(*end);
+
+    code.MOVP2R(Xscratch0, ctx.conf.exclusive_address);
+    EmitMonitorAddress(code, ctx, Xaddr);
+    code.STR(Xscratch1, Xscratch0);
+    code.MOVP2R(Xscratch0, ctx.conf.exclusive_value);
+    if constexpr (bitsize == 128) {
+        code.STR(Rvalue, Xscratch0);
+    } else {
+        code.STR(Rvalue->toX(), Xscratch0);
+    }
+    code.MOV(Wscratch0, 1);
+    code.STRB(Wscratch0, Xstate, ctx.conf.state_exclusive_state_offset);
+}
+
+// Goes to the label when the memory at Xbase + Xoffset does not hold what the exclusive monitor has read. Clobbers Xscratch0, Xvalue
+// and the vector registers that are not allocated.
+template<size_t bitsize>
+void EmitCompareExclusiveValue(oaknut::CodeGenerator& code, EmitContext& ctx, oaknut::XReg Xbase, oaknut::XReg Xoffset, oaknut::XReg Xvalue, oaknut::Label& different) {
+    if constexpr (bitsize == 128) {
+        code.LDR(Q0, Xbase, Xoffset);
+        code.MOVP2R(Xscratch0, ctx.conf.exclusive_value);
+        code.LDR(Q1, Xscratch0);
+        code.CMEQ(V0.B16(), V0.B16(), V1.B16());
+        code.UMINV(B0, V0.B16());
+        code.FMOV(Xvalue.toW(), S0);
+        code.CBZ(Xvalue.toW(), different);
+    } else {
+        EmitMemoryLdr<bitsize>(code, Xvalue.index(), Xbase, Xoffset, false);
+        code.MOVP2R(Xscratch0, ctx.conf.exclusive_value);
+        if constexpr (bitsize == 8) {
+            code.LDRB(Wscratch0, Xscratch0);
+        } else if constexpr (bitsize == 16) {
+            code.LDRH(Wscratch0, Xscratch0);
+        } else {
+            code.LDR(Rscratch0<bitsize>(), Xscratch0);
+        }
+        code.CMP(Xvalue, Xscratch0);
+        code.B(NE, different);
+    }
+}
+
+// The same as ExclusiveMonitor::DoExclusiveOperation, for the only processor of the monitor. It stores when the memory still holds
+// what the exclusive load read, and only where both tables have the page: a store-exclusive reads as well.
+template<size_t bitsize>
+void InlinePageTableEmitExclusiveWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Xaddr = ctx.reg_alloc.ReadX(args[1]);
+    auto Rvalue = [&] {
+        if constexpr (bitsize == 128) {
+            return ctx.reg_alloc.ReadQ(args[2]);
+        } else {
+            return ctx.reg_alloc.ReadReg<std::max<std::size_t>(bitsize, 32)>(args[2]);
+        }
+    }();
+    auto Wstatus = ctx.reg_alloc.WriteW(inst);
+    const bool ordered = IsOrdered(args[3].GetImmediateAccType());
+    ctx.fpsr.Spill();
+    ctx.reg_alloc.SpillFlags();
+    RegAlloc::Realize(Xaddr, Rvalue, Wstatus);
+
+    SharedLabel fallback = GenSharedLabel(), end = GenSharedLabel();
+
+    code.LDRB(Wscratch0, Xstate, ctx.conf.state_exclusive_state_offset);
+    code.MOV(Wstatus, 1);
+    code.CBZ(Wscratch0, *end);
+    code.STRB(WZR, Xstate, ctx.conf.state_exclusive_state_offset);
+    code.MOVP2R(Xscratch0, ctx.conf.exclusive_address);
+    code.LDR(Xscratch0, Xscratch0);
+    EmitMonitorAddress(code, ctx, Xaddr);
+    code.CMP(Xscratch0, Xscratch1);
+    code.B(NE, *end);
+
+    const auto [Xread, Xread_offset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx, Xaddr, fallback, false);
+    SharedLabel different = GenSharedLabel();
+    EmitCompareExclusiveValue<bitsize>(code, ctx, Xread, Xread_offset, Wstatus->toX(), *different);
+    const auto [Xbase, Xoffset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx, Xaddr, fallback, true);
+    EmitMemoryStr<bitsize>(code, Rvalue->index(), Xbase, Xoffset, ordered);
+    code.MOV(Wstatus, WZR);
+
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, Xaddr = *Xaddr, Rvalue = *Rvalue, Wstatus = *Wstatus, ordered, fallback, different, end] {
+        code.l(*different);
+        code.MOV(Wstatus, 1);
+        code.B(*end);
+
+        code.l(*fallback);
+        ctx.conf.emit_store_access_pc(code, ctx, inst);
+        if constexpr (bitsize == 128) {
+            code.MOV(Q0.B16(), Rvalue.B16());
+        } else {
+            code.MOV(Xscratch1, Rvalue.toX());
+        }
+        code.MOV(Xscratch0, Xaddr);
+        if (ordered) {
+            code.DMB(oaknut::BarrierOp::ISH);
+        }
+        EmitRelocation(code, ctx, WrappedExclusiveWriteMemoryLinkTarget(bitsize));
+        if (ordered) {
+            code.DMB(oaknut::BarrierOp::ISH);
+        }
+        code.MOV(Wstatus, Wscratch0);
+        ctx.conf.emit_check_memory_abort(code, ctx, inst, *end);
+        code.B(*end);
+    });
+
+    code.l(*end);
+}
+
 std::optional<DoNotFastmemMarker> ShouldFastmem(EmitContext& ctx, IR::Inst* inst) {
     if (!ctx.conf.fastmem_pointer || !ctx.fastmem.SupportsFastmem()) {
         return std::nullopt;
@@ -662,7 +837,11 @@ void EmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* ins
 
 template<size_t bitsize>
 void EmitExclusiveReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    CallbackOnlyEmitExclusiveReadMemory<bitsize>(code, ctx, inst);
+    if (ctx.conf.page_table_pointer != 0 && ctx.conf.exclusive_address) {
+        InlinePageTableEmitExclusiveReadMemory<bitsize>(code, ctx, inst);
+    } else {
+        CallbackOnlyEmitExclusiveReadMemory<bitsize>(code, ctx, inst);
+    }
 }
 
 template<size_t bitsize>
@@ -678,7 +857,11 @@ void EmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* in
 
 template<size_t bitsize>
 void EmitExclusiveWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    CallbackOnlyEmitExclusiveWriteMemory<bitsize>(code, ctx, inst);
+    if (ctx.conf.page_table_pointer != 0 && ctx.conf.exclusive_address) {
+        InlinePageTableEmitExclusiveWriteMemory<bitsize>(code, ctx, inst);
+    } else {
+        CallbackOnlyEmitExclusiveWriteMemory<bitsize>(code, ctx, inst);
+    }
 }
 
 template void EmitReadMemory<8>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
