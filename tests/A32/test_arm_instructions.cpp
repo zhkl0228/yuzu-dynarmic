@@ -746,3 +746,41 @@ TEST_CASE("arm: tbx", "[arm][A32]") {
     REQUIRE(jit.ExtRegs()[19 * 2 + 0] == 0x05'02'01'00);
     REQUIRE(jit.ExtRegs()[19 * 2 + 1] == 0x20'1F'10'0F);
 }
+
+TEST_CASE("arm: Unprivileged loads and stores", "[arm][A32]") {
+    ArmTestEnv test_env;
+    A32::Jit jit{GetUserConfig(&test_env)};
+    test_env.code_mem = {
+        0xe1520002,  // cmp r2, r2
+        0x14b19004,  // ldrtne r9, [r1], #4
+        0xe4b14004,  // ldrt r4, [r1], #4
+        0xe4610001,  // strbt r0, [r1], #-1
+        0xe0b150b2,  // ldrht r5, [r1], r2
+        0xe0f160d1,  // ldrsbt r6, [r1], #1
+        0xe03170f2,  // ldrsht r7, [r1], -r2
+        0xe0e100b2,  // strht r0, [r1], #2
+        0xe6f18082,  // ldrbt r8, [r1], r2, lsl #1
+        0xe4a10004,  // strt r0, [r1], #4
+        0xeafffffe,  // b +#0
+    };
+
+    jit.Regs()[0] = 0x44332211;
+    jit.Regs()[1] = 0x1084;  // where the memory has the low byte of each address
+    jit.Regs()[2] = 8;
+    jit.Regs()[9] = 9;
+    jit.Regs()[15] = 0;
+    jit.SetCpsr(0x000001d0);  // User-mode
+
+    test_env.ticks_left = 10;
+    jit.Run();
+
+    REQUIRE(jit.Regs()[9] == 9);
+    REQUIRE(jit.Regs()[4] == 0x87868584);
+    REQUIRE(jit.Regs()[5] == 0x1187);
+    REQUIRE(jit.Regs()[6] == 0xffffff8f);
+    REQUIRE(jit.Regs()[7] == 0xffff9190);
+    REQUIRE(jit.Regs()[8] == 0x8a);
+    REQUIRE(jit.Regs()[1] == 0x109e);
+    REQUIRE(test_env.MemoryRead16(0x1088) == 0x2211);
+    REQUIRE(test_env.MemoryRead32(0x109a) == 0x44332211);
+}

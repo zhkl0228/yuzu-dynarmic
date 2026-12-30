@@ -132,23 +132,7 @@ INST(arm_LDAEXH,        "LDAEXH",              "cccc00011111nnnndddd111010011111
 INST(arm_LDREXH,        "LDREXH",              "cccc00011111nnnndddd111110011111") // v6K
 
 // Load/Store instructions
-INST(arm_LDRBT,         "LDRBT (A1)",          "----0100-111--------------------") // v1
-INST(arm_LDRBT,         "LDRBT (A2)",          "----0110-111---------------0----") // v1
-INST(arm_LDRHT,         "LDRHT (A1)",          "----0000-111------------1011----") // v6T2
-INST(arm_LDRHT,         "LDRHT (A1)",          "----0000-1111111--------1011----") // v6T2
-INST(arm_LDRHT,         "LDRHT (A2)",          "----0000-011--------00001011----") // v6T2
-INST(arm_LDRSBT,        "LDRSBT (A1)",         "----0000-111------------1101----") // v6T2
-INST(arm_LDRSBT,        "LDRSBT (A2)",         "----0000-011--------00001101----") // v6T2
-INST(arm_LDRSHT,        "LDRSHT (A1)",         "----0000-111------------1111----") // v6T2
-INST(arm_LDRSHT,        "LDRSHT (A2)",         "----0000-011--------00001111----") // v6T2
-INST(arm_LDRT,          "LDRT (A1)",           "----0100-011--------------------") // v1
-INST(arm_LDRT,          "LDRT (A2)",           "----0110-011---------------0----") // v1
-INST(arm_STRBT,         "STRBT (A1)",          "----0100-110--------------------") // v1
-INST(arm_STRBT,         "STRBT (A2)",          "----0110-110---------------0----") // v1
-INST(arm_STRHT,         "STRHT (A1)",          "----0000-110------------1011----") // v6T2
-INST(arm_STRHT,         "STRHT (A2)",          "----0000-010--------00001011----") // v6T2
-INST(arm_STRT,          "STRT (A1)",           "----0100-010--------------------") // v1
-INST(arm_STRT,          "STRT (A2)",           "----0110-010---------------0----") // v1
+// LDRT, STRT and the like, with P clear and W set, are among those with an immediate or a register: for user mode they are the same
 INST(arm_LDR_lit,       "LDR (lit)",           "cccc0101u0011111ttttvvvvvvvvvvvv") // v1
 INST(arm_LDR_imm,       "LDR (imm)",           "cccc010pu0w1nnnnttttvvvvvvvvvvvv") // v1
 INST(arm_LDR_reg,       "LDR (reg)",           "cccc011pu0w1nnnnttttvvvvvrr0mmmm") // v1

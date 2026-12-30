@@ -547,7 +547,6 @@ public:
                                ShiftStr(shift, imm5), W ? " (err: W == 1!!!)" : "");
         }
     }
-    std::string arm_LDRBT() { return "ice"; }
     std::string arm_LDRD_lit(Cond cond, bool U, Reg t, Imm<4> imm8a, Imm<4> imm8b) {
         const bool P = true;
         const bool W = false;
@@ -610,7 +609,6 @@ public:
                                W ? " (err: W == 1!!!)" : "");
         }
     }
-    std::string arm_LDRHT() { return "ice"; }
     std::string arm_LDRSB_lit(Cond cond, bool U, Reg t, Imm<4> imm8a, Imm<4> imm8b) {
         const bool P = true;
         const bool W = false;
@@ -643,7 +641,6 @@ public:
                                W ? " (err: W == 1!!!)" : "");
         }
     }
-    std::string arm_LDRSBT() { return "ice"; }
     std::string arm_LDRSH_lit(Cond cond, bool U, Reg t, Imm<4> imm8a, Imm<4> imm8b) {
         const bool P = true;
         const bool W = false;
@@ -676,8 +673,6 @@ public:
                                W ? " (err: W == 1!!!)" : "");
         }
     }
-    std::string arm_LDRSHT() { return "ice"; }
-    std::string arm_LDRT() { return "ice"; }
     std::string arm_STR_imm(Cond cond, bool P, bool U, bool W, Reg n, Reg t, Imm<12> imm12) {
         const u32 imm12_value = imm12.ZeroExtend();
         const char sign = U ? '+' : '-';
@@ -732,7 +727,6 @@ public:
                                ShiftStr(shift, imm5), W ? " (err: W == 1!!!)" : "");
         }
     }
-    std::string arm_STRBT() { return "ice"; }
     std::string arm_STRD_imm(Cond cond, bool P, bool U, bool W, Reg n, Reg t, Imm<4> imm8a, Imm<4> imm8b) {
         const u32 imm32 = concatenate(imm8a, imm8b).ZeroExtend();
         const char sign = U ? '+' : '-';
@@ -787,8 +781,6 @@ public:
                                W ? " (err: W == 1!!!)" : "");
         }
     }
-    std::string arm_STRHT() { return "ice"; }
-    std::string arm_STRT() { return "ice"; }
 
     // Load/Store multiple instructions
     std::string arm_LDM(Cond cond, bool W, Reg n, RegList list) {
