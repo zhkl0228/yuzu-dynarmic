@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: 0BSD
  */
 
+#include <algorithm>
 #include <cstdio>
+#include <iterator>
 #include <utility>
 
 #include <mcl/bit_cast.hpp>
@@ -21,6 +23,9 @@
 #include "dynarmic/interface/exclusive_monitor.h"
 
 namespace Dynarmic::Backend::Arm64 {
+
+/// The most a BlockRelocation takes: ADRL is two instructions
+constexpr size_t max_link_size = 8;
 
 AddressSpace::AddressSpace(size_t code_cache_size, std::function<void()> request_clear)
         : code_cache_size(code_cache_size)
@@ -45,20 +50,22 @@ CodePtr AddressSpace::Get(IR::LocationDescriptor descriptor) {
     return nullptr;
 }
 
+const AddressSpace::EmittedBlock* AddressSpace::FindBlock(CodePtr host_pc) const {
+    const auto iter = std::upper_bound(emitted_blocks.begin(), emitted_blocks.end(), host_pc, [](CodePtr pc, const EmittedBlock& block) { return pc < block.info.entry_point; });
+    // upper_bound locates the first value greater than host_pc, so the block is the one before
+    return iter != emitted_blocks.begin() ? &*std::prev(iter) : nullptr;
+}
+
 std::optional<IR::LocationDescriptor> AddressSpace::ReverseGetLocation(CodePtr host_pc) {
-    if (auto iter = reverse_block_entries.upper_bound(host_pc); iter != reverse_block_entries.begin()) {
-        // upper_bound locates the first value greater than host_pc, so we need to decrement
-        --iter;
-        return iter->second;
+    if (const EmittedBlock* block = FindBlock(host_pc)) {
+        return block->location;
     }
     return std::nullopt;
 }
 
 CodePtr AddressSpace::ReverseGetEntryPoint(CodePtr host_pc) {
-    if (auto iter = reverse_block_entries.upper_bound(host_pc); iter != reverse_block_entries.begin()) {
-        // upper_bound locates the first value greater than host_pc, so we need to decrement
-        --iter;
-        return iter->first;
+    if (const EmittedBlock* block = FindBlock(host_pc)) {
+        return block->info.entry_point;
     }
     return nullptr;
 }
@@ -69,9 +76,7 @@ CodePtr AddressSpace::GetOrEmit(IR::LocationDescriptor descriptor) {
     }
 
     const TranslationScope translating{true};
-    IR::Block ir_block = GenerateIR(descriptor);
-    const EmittedBlockInfo block_info = Emit(std::move(ir_block));
-    return block_info.entry_point;
+    return Emit(GenerateIR(descriptor));
 }
 
 bool AddressSpace::IsFull() {
@@ -103,13 +108,13 @@ void AddressSpace::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescri
         block_entries.erase(iter);
     }
 
+    SynchronizeWrittenCode();
     ProtectCodeMemory();
 }
 
 void AddressSpace::ClearCache() {
     block_entries.clear();
-    reverse_block_entries.clear();
-    block_infos.clear();
+    emitted_blocks.clear();
     block_references.clear();
     code.set_offset(prelude_info.end_of_prelude);
 }
@@ -124,27 +129,26 @@ size_t AddressSpace::GetRemainingSize() {
     return code_cache_size - static_cast<size_t>(code.offset());
 }
 
-EmittedBlockInfo AddressSpace::Emit(IR::Block block) {
+CodePtr AddressSpace::Emit(IR::Block block) {
     UnprotectCodeMemory();
     SCOPE_FAIL {
         ProtectCodeMemory();
     };
 
-    EmittedBlockInfo block_info = EmitArm64(code, std::move(block), GetEmitConfig(), fastmem_manager);
+    const EmittedBlockInfo& block_info = emitted_blocks.emplace_back(EmittedBlock{block.Location(), EmitArm64(code, block, GetEmitConfig(), fastmem_manager)}).info;
 
     ASSERT(block_entries.insert({block.Location(), block_info.entry_point}).second);
-    ASSERT(reverse_block_entries.insert({block_info.entry_point, block.Location()}).second);
-    ASSERT(block_infos.insert({block_info.entry_point, block_info}).second);
 
     Link(block_info);
     RelinkForDescriptor(block.Location(), block_info.entry_point);
 
-    mem.invalidate(reinterpret_cast<u32*>(block_info.entry_point), block_info.size);
+    written_code.emplace_back(block_info.entry_point, block_info.size);
+    SynchronizeWrittenCode();
     ProtectCodeMemory();
 
     RegisterNewBasicBlock(block, block_info);
 
-    return block_info;
+    return block_info.entry_point;
 }
 
 void* AddressSpace::EmitWrappedExclusiveWrite(const void* exclusive_write) {
@@ -161,7 +165,7 @@ void* AddressSpace::EmitWrappedExclusiveWrite(const void* exclusive_write) {
     return target;
 }
 
-void AddressSpace::Link(EmittedBlockInfo& block_info) {
+void AddressSpace::Link(const EmittedBlockInfo& block_info) {
     using namespace oaknut;
     using namespace oaknut::util;
 
@@ -313,71 +317,101 @@ void AddressSpace::Link(EmittedBlockInfo& block_info) {
         }
     }
 
-    for (auto [target_descriptor, list] : block_info.block_relocations) {
-        block_references[target_descriptor].insert(block_info.entry_point);
-        LinkBlockLinks(block_info.entry_point, Get(target_descriptor), list);
+    for (const BlockRelocation& relocation : block_info.block_relocations) {
+        auto& references = block_references[relocation.target];
+        if (references.empty() || references.back() != &block_info) {
+            references.push_back(&block_info);
+        }
+        LinkBlock(block_info.entry_point, relocation, Get(relocation.target));
     }
 }
 
-void AddressSpace::LinkBlockLinks(const CodePtr entry_point, const CodePtr target_ptr, const std::vector<BlockRelocation>& block_relocations_list) {
+void AddressSpace::LinkBlock(CodePtr entry_point, const BlockRelocation& relocation, CodePtr target_ptr) {
     using namespace oaknut;
     using namespace oaknut::util;
 
-    for (auto [ptr_offset, type] : block_relocations_list) {
-        CodeGenerator c{mem.ptr(), mem.ptr()};
-        c.set_xptr(reinterpret_cast<u32*>(entry_point + ptr_offset));
+    CodeGenerator c{mem.ptr(), mem.ptr()};
+    c.set_xptr(reinterpret_cast<u32*>(entry_point + relocation.code_offset));
 
-        switch (type) {
-        case BlockRelocationType::Branch:
-            if (target_ptr) {
-                c.B((void*)target_ptr);
-            } else {
-                c.NOP();
-            }
-            break;
-        case BlockRelocationType::MoveToScratch1:
-            if (target_ptr) {
-                c.ADRL(Xscratch1, (void*)target_ptr);
-            } else {
-                c.ADRL(Xscratch1, prelude_info.return_to_dispatcher);
-            }
-            break;
-        default:
-            ASSERT_FALSE("Invalid BlockRelocationType");
+    switch (relocation.type) {
+    case BlockRelocationType::Branch:
+        if (target_ptr) {
+            c.B((void*)target_ptr);
+        } else {
+            c.NOP();
         }
+        break;
+    case BlockRelocationType::MoveToScratch1:
+        if (target_ptr) {
+            c.ADRL(Xscratch1, (void*)target_ptr);
+        } else {
+            c.ADRL(Xscratch1, prelude_info.return_to_dispatcher);
+        }
+        break;
+    default:
+        ASSERT_FALSE("Invalid BlockRelocationType");
     }
 }
 
 void AddressSpace::RelinkForDescriptor(IR::LocationDescriptor target_descriptor, CodePtr target_ptr) {
-    for (auto code_ptr : block_references[target_descriptor]) {
-        if (auto block_iter = block_infos.find(code_ptr); block_iter != block_infos.end()) {
-            const EmittedBlockInfo& block_info = block_iter->second;
+    const auto references = block_references.find(target_descriptor);
+    if (references == block_references.end()) {
+        return;
+    }
 
-            if (auto relocation_iter = block_info.block_relocations.find(target_descriptor); relocation_iter != block_info.block_relocations.end()) {
-                LinkBlockLinks(block_info.entry_point, target_ptr, relocation_iter->second);
+    for (const EmittedBlockInfo* block_info : references->second) {
+        for (const BlockRelocation& relocation : block_info->block_relocations) {
+            if (relocation.target == target_descriptor) {
+                LinkBlock(block_info->entry_point, relocation, target_ptr);
+                written_code.emplace_back(block_info->entry_point + relocation.code_offset, max_link_size);
             }
-
-            mem.invalidate(reinterpret_cast<u32*>(block_info.entry_point), block_info.size);
         }
     }
+}
+
+void AddressSpace::SynchronizeWrittenCode() {
+#if defined(__APPLE__) || defined(_WIN32)
+    for (const auto& [ptr, size] : written_code) {
+        mem.invalidate(reinterpret_cast<u32*>(ptr), size);
+    }
+#else
+    // The smallest of all processors that this has run on, which may differ
+    static size_t icache_line_size = 0x10000;
+    static size_t dcache_line_size = 0x10000;
+
+    u64 ctr;
+    asm volatile("mrs %0, ctr_el0" : "=r"(ctr));
+    icache_line_size = std::min<size_t>(icache_line_size, 4 << (ctr & 0xf));
+    dcache_line_size = std::min<size_t>(dcache_line_size, 4 << ((ctr >> 16) & 0xf));
+
+    const auto for_each_line = [this](size_t line_size, auto&& action) {
+        for (const auto& [ptr, size] : written_code) {
+            const u64 end = mcl::bit_cast<u64>(ptr) + size;
+            for (u64 line = mcl::bit_cast<u64>(ptr) & ~u64(line_size - 1); line < end; line += line_size) {
+                action(line);
+            }
+        }
+    };
+
+    for_each_line(dcache_line_size, [](u64 line) { asm volatile("dc cvau, %0" : : "r"(line) : "memory"); });
+    asm volatile("dsb ish" : : : "memory");
+    for_each_line(icache_line_size, [](u64 line) { asm volatile("ic ivau, %0" : : "r"(line) : "memory"); });
+    asm volatile("dsb ish\nisb" : : : "memory");
+#endif
+    written_code.clear();
 }
 
 FakeCall AddressSpace::FastmemCallback(u64 host_pc) {
     {
         const auto host_ptr = mcl::bit_cast<CodePtr>(host_pc);
 
-        const auto entry_point = ReverseGetEntryPoint(host_ptr);
-        if (!entry_point) {
+        const EmittedBlock* block = FindBlock(host_ptr);
+        if (!block) {
             goto fail;
         }
 
-        const auto block_info = block_infos.find(entry_point);
-        if (block_info == block_infos.end()) {
-            goto fail;
-        }
-
-        const auto patch_entry = block_info->second.fastmem_patch_info.find(host_ptr - entry_point);
-        if (patch_entry == block_info->second.fastmem_patch_info.end()) {
+        const auto patch_entry = block->info.fastmem_patch_info.find(host_ptr - block->info.entry_point);
+        if (patch_entry == block->info.fastmem_patch_info.end()) {
             goto fail;
         }
 

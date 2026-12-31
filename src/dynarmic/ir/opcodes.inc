@@ -1,5 +1,7 @@
 // clang-format off
 
+#undef RotateRight64  // winnt.h defines it, and may come before or after the enumeration
+
 //     opcode name,                                         return type,    arg1 type,      arg2 type,      arg3 type,      arg4 type,      ...
 
 OPCODE(Void,                                                Void,                                                                           )

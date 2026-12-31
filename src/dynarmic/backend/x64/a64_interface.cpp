@@ -112,7 +112,9 @@ public:
         if (conf.HasOptimization(OptimizationFlag::MiscIROpt)) {
             Optimization::A64MergeInterpretBlocksPass(ir_block, conf.callbacks);
         }
+#ifndef NDEBUG
         Optimization::VerificationPass(ir_block);
+#endif
         return emitter.Emit(ir_block).entrypoint;
     }
 

@@ -5,9 +5,11 @@
 
 #pragma once
 
+#include <deque>
 #include <functional>
-#include <map>
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include <mcl/stdint.hpp>
 #include <oaknut/code_block.hpp>
@@ -75,14 +77,17 @@ protected:
     CodePtr GetNext(IR::LocationDescriptor descriptor);
 
     size_t GetRemainingSize();
-    EmittedBlockInfo Emit(IR::Block ir_block);
+    CodePtr Emit(IR::Block ir_block);
     /// The same as a function of the prelude for an exclusive write, but with the arguments in the scratch registers, or the
     /// value in Q0, and the result in the first of them. It keeps all others.
     void* EmitWrappedExclusiveWrite(const void* exclusive_write);
 
-    void Link(EmittedBlockInfo& block);
-    void LinkBlockLinks(const CodePtr entry_point, const CodePtr target_ptr, const std::vector<BlockRelocation>& block_relocations_list);
+    void Link(const EmittedBlockInfo& block_info);
+    void LinkBlock(CodePtr entry_point, const BlockRelocation& relocation, CodePtr target_ptr);
+    /// Adds the code that it changes to written_code
     void RelinkForDescriptor(IR::LocationDescriptor target_descriptor, CodePtr target_ptr);
+    /// Makes written_code visible to instruction fetches
+    void SynchronizeWrittenCode();
 
     FakeCall FastmemCallback(u64 host_pc);
 
@@ -91,12 +96,24 @@ protected:
     oaknut::CodeBlock mem;
     oaknut::CodeGenerator code;
 
+    struct EmittedBlock {
+        IR::LocationDescriptor location;
+        EmittedBlockInfo info;
+    };
+
+    /// The block that has the emitted code at that address or is the last one before it, null without one
+    const EmittedBlock* FindBlock(CodePtr host_pc) const;
+
     // A IR::LocationDescriptor will have one current CodePtr.
     // However, there can be multiple other CodePtrs which are older, previously invalidated blocks.
     tsl::robin_map<IR::LocationDescriptor, CodePtr> block_entries;
-    std::map<CodePtr, IR::LocationDescriptor> reverse_block_entries;
-    tsl::robin_map<CodePtr, EmittedBlockInfo> block_infos;
-    tsl::robin_map<IR::LocationDescriptor, tsl::robin_set<CodePtr>> block_references;
+    // In the order of their entry points, as each block comes after the one emitted before it. A deque keeps them where they are.
+    std::deque<EmittedBlock> emitted_blocks;
+    // The blocks that link to a location
+    tsl::robin_map<IR::LocationDescriptor, std::vector<const EmittedBlockInfo*>> block_references;
+
+    // Synchronized at once, as the barriers take longer than the lines of the few instructions between them
+    std::vector<std::pair<CodePtr, size_t>> written_code;
 
     ExceptionHandler exception_handler;
     FastmemManager fastmem_manager;

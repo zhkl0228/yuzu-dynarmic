@@ -10,14 +10,10 @@
 #include <mcl/container/intrusive_list.hpp>
 #include <mcl/stdint.hpp>
 
+#include "dynarmic/ir/opcodes.h"
 #include "dynarmic/ir/value.h"
 
 namespace Dynarmic::IR {
-
-enum class Opcode;
-enum class Type;
-
-constexpr size_t max_arg_count = 4;
 
 /**
  * A representation of a microinstruction. A single ARM/Thumb instruction may be
@@ -129,11 +125,21 @@ public:
     /// Get the microop this microinstruction represents.
     Opcode GetOpcode() const { return op; }
     /// Get the type this instruction returns.
-    Type GetType() const;
+    Type GetType() const {
+        if (op == Opcode::Identity) {
+            return args[0].GetType();
+        }
+        return GetTypeOf(op);
+    }
     /// Get the number of arguments this instruction has.
-    size_t NumArgs() const;
+    size_t NumArgs() const { return GetNumArgsOf(op); }
 
-    Value GetArg(size_t index) const;
+    Value GetArg(size_t index) const {
+        DEBUG_ASSERT_MSG(index < GetNumArgsOf(op), "Inst::GetArg: index {} >= number of arguments of {} ({})", index, op, GetNumArgsOf(op));
+        DEBUG_ASSERT_MSG(!args[index].IsEmpty() || GetArgTypeOf(op, index) == IR::Type::Opaque, "Inst::GetArg: index {} is empty", index, args[index].GetType());
+
+        return args[index];
+    }
     void SetArg(size_t index, Value value);
 
     void Invalidate();
@@ -145,6 +151,16 @@ public:
     // This is used for debugging and fastmem instruction identification.
     void SetName(unsigned value) { name = value; }
     unsigned GetName() const { return name; }
+
+    /// Where a register allocator has the value of this instruction, which is emitted only once
+    struct HostState {
+        static constexpr int undefined = -2;
+        static constexpr int not_held = -1;
+
+        int location = undefined;
+        const Inst* next = nullptr;  // another one whose value is at the same location
+    };
+    mutable HostState host_state;
 
 private:
     void Use(const Value& value);
@@ -158,5 +174,26 @@ private:
     // Linked list of pseudooperations associated with this instruction.
     Inst* next_pseudoop = nullptr;
 };
+
+inline bool Value::IsIdentity() const {
+    return type == Type::Opaque && inner.inst->GetOpcode() == Opcode::Identity;
+}
+
+inline bool Value::IsImmediate() const {
+    if (IsIdentity()) {
+        return inner.inst->GetArg(0).IsImmediate();
+    }
+    return type != Type::Opaque;
+}
+
+inline Type Value::GetType() const {
+    if (IsIdentity()) {
+        return inner.inst->GetArg(0).GetType();
+    }
+    if (type == Type::Opaque) {
+        return inner.inst->GetType();
+    }
+    return type;
+}
 
 }  // namespace Dynarmic::IR

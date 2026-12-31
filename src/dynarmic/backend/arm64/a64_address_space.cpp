@@ -356,7 +356,9 @@ IR::Block A64AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
     if (conf.HasOptimization(OptimizationFlag::MiscIROpt)) {
         Optimization::A64MergeInterpretBlocksPass(ir_block, conf.callbacks);
     }
+#ifndef NDEBUG
     Optimization::VerificationPass(ir_block);
+#endif
 
     return ir_block;
 }

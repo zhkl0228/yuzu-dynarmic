@@ -113,7 +113,9 @@ public:
             Optimization::DeadCodeElimination(ir_block);
         }
         Optimization::IdentityRemovalPass(ir_block);
+#ifndef NDEBUG
         Optimization::VerificationPass(ir_block);
+#endif
         return emitter.Emit(ir_block).entrypoint;
     }
 

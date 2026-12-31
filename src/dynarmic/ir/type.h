@@ -47,7 +47,9 @@ constexpr Type operator&(Type a, Type b) {
 std::string GetNameOf(Type type);
 
 /// @returns true if t1 and t2 are compatible types
-bool AreTypesCompatible(Type t1, Type t2);
+constexpr bool AreTypesCompatible(Type t1, Type t2) {
+    return t1 == t2 || t1 == Type::Opaque || t2 == Type::Opaque;
+}
 
 }  // namespace Dynarmic::IR
 

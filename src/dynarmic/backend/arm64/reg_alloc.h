@@ -6,16 +6,17 @@
 #pragma once
 
 #include <array>
+#include <initializer_list>
 #include <optional>
 #include <random>
 #include <utility>
 #include <vector>
 
+#include <boost/container/small_vector.hpp>
 #include <mcl/assert.hpp>
 #include <mcl/stdint.hpp>
 #include <mcl/type_traits/is_instance_of_template.hpp>
 #include <oaknut/oaknut.hpp>
-#include <tsl/robin_set.h>
 
 #include "dynarmic/backend/arm64/stack_layout.h"
 #include "dynarmic/ir/cond.h"
@@ -137,16 +138,15 @@ private:
 };
 
 struct HostLocInfo final {
-    std::vector<const IR::Inst*> values;
-    size_t locked = 0;
+    const IR::Inst* first_value = nullptr;  // the others follow in their host_state
+    u32 locked = 0;
+    u32 uses_this_inst = 0;
+    u32 accumulated_uses = 0;
+    u32 expected_uses = 0;
     bool realized = false;
-    size_t uses_this_inst = 0;
-    size_t accumulated_uses = 0;
-    size_t expected_uses = 0;
 
-    bool Contains(const IR::Inst*) const;
+    bool HasValues() const { return first_value != nullptr; }
     void SetupScratchLocation();
-    void SetupLocation(const IR::Inst*);
     bool IsCompletelyEmpty() const;
     bool MaybeAllocatable() const;
     bool IsOneRemainingUse() const;
@@ -157,8 +157,8 @@ class RegAlloc final {
 public:
     using ArgumentInfo = std::array<Argument, IR::max_arg_count>;
 
-    explicit RegAlloc(oaknut::CodeGenerator& code, FpsrManager& fpsr_manager, std::vector<int> gpr_order, std::vector<int> fpr_order)
-            : code{code}, fpsr_manager{fpsr_manager}, gpr_order{gpr_order}, fpr_order{fpr_order} {}
+    explicit RegAlloc(oaknut::CodeGenerator& code, FpsrManager& fpsr_manager, std::initializer_list<int> gpr_order, std::initializer_list<int> fpr_order)
+            : code{code}, fpsr_manager{fpsr_manager}, gpr_order(gpr_order), fpr_order(fpr_order) {}
 
     ArgumentInfo GetArgumentInfo(IR::Inst* inst);
     bool WasValueDefined(IR::Inst* inst) const;
@@ -311,7 +311,7 @@ private:
     template<HostLoc::Kind kind>
     int RealizeReadWriteImpl(const IR::Value& read_value, const IR::Inst* write_value);
 
-    int AllocateRegister(const std::array<HostLocInfo, 32>& regs, const std::vector<int>& order) const;
+    int AllocateRegister(const std::array<HostLocInfo, 32>& regs, std::initializer_list<int> order) const;
     void SpillGpr(int index);
     void SpillFpr(int index);
     int FindFreeSpill() const;
@@ -322,11 +322,14 @@ private:
     std::optional<HostLoc> ValueLocation(const IR::Inst* value) const;
     HostLocInfo& ValueInfo(HostLoc host_loc);
     HostLocInfo& ValueInfo(const IR::Inst* value);
+    void AddValue(HostLoc host_loc, const IR::Inst* value);
+    void SetupLocation(HostLoc host_loc, const IR::Inst* value);
+    HostLocInfo& MoveValues(HostLoc from, HostLoc to);
 
     oaknut::CodeGenerator& code;
     FpsrManager& fpsr_manager;
-    std::vector<int> gpr_order;
-    std::vector<int> fpr_order;
+    std::initializer_list<int> gpr_order;
+    std::initializer_list<int> fpr_order;
 
     std::array<HostLocInfo, 32> gprs;
     std::array<HostLocInfo, 32> fprs;
@@ -336,7 +339,8 @@ private:
     // One of these is made for each block: seeding it from std::random_device opened and read /dev/urandom each time
     mutable std::minstd_rand rand_gen;
 
-    tsl::robin_set<const IR::Inst*> defined_insts;
+    // The values that the current instruction uses or defines: the uses of all others stay as they are
+    boost::container::small_vector<const IR::Inst*, 16> touched_values;
 };
 
 template<typename T>
