@@ -4,8 +4,10 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 
 #include <catch2/catch_test_macros.hpp>
+#include <mcl/macro/architecture.hpp>
 
 #include "../fp_flags.h"
 #include "./testenv.h"
@@ -18,7 +20,11 @@ namespace {
 constexpr u32 mapped = 0x5000;
 constexpr u32 not_mapped = 0x7000;
 constexpr u32 inexact = 0x10;
+#ifdef MCL_ARCHITECTURE_X86_64
+constexpr u32 input_denormal = 0;  // the host does not tell that it has taken one as zero
+#else
 constexpr u32 input_denormal = 0x80;
+#endif
 constexpr u32 towards_zero = 0x00C0'0000;
 
 /// The callbacks compute with floating point as well, which is not to be seen by the guest.
@@ -38,6 +44,10 @@ struct FpStatusEnv final : ArmTestEnv {
         return conf;
     }
 
+    std::optional<std::uint32_t> MemoryReadCode(u32 vaddr) override {
+        RaiseAllFlagsOfHost();
+        return ArmTestEnv::MemoryReadCode(vaddr);
+    }
     std::uint32_t MemoryRead32(u32 vaddr) override {
         RaiseAllFlagsOfHost();
         return ArmTestEnv::MemoryRead32(vaddr);

@@ -67,6 +67,10 @@ public:
     void SwitchMxcsrOnEntry();
     /// Code emitter: Makes saved host MXCSR the current MXCSR
     void SwitchMxcsrOnExit();
+    /// Code emitter: Before a callback, which may raise flags by computations of its own. These are not for the guest.
+    void SaveGuestMxcsr();
+    /// Code emitter: After it. The callback may have changed the floating-point state of the guest.
+    void LoadGuestMxcsr();
     /// Code emitter: Enter standard ASIMD MXCSR region
     void EnterStandardASIMD();
     /// Code emitter: Leave standard ASIMD MXCSR region

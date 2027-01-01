@@ -362,10 +362,10 @@ void BlockOfCode::GenRunCode(std::function<void(BlockOfCode&)> rcp) {
     return_from_run_code[0] = getCurr<const void*>();
 
     cmp(dword[r15 + jsi.offsetof_halt_reason], 0);
-    jne(return_to_caller);
+    jne(return_to_caller, T_NEAR);
     if (cb.enable_cycle_counting) {
         cmp(qword[rsp + ABI_SHADOW_SPACE + offsetof(StackLayout, cycles_remaining)], 0);
-        jng(return_to_caller);
+        jng(return_to_caller, T_NEAR);
     }
     LookupBlock();
     jmp(ABI_RETURN);
@@ -374,10 +374,10 @@ void BlockOfCode::GenRunCode(std::function<void(BlockOfCode&)> rcp) {
     return_from_run_code[MXCSR_ALREADY_EXITED] = getCurr<const void*>();
 
     cmp(dword[r15 + jsi.offsetof_halt_reason], 0);
-    jne(return_to_caller_mxcsr_already_exited);
+    jne(return_to_caller_mxcsr_already_exited, T_NEAR);
     if (cb.enable_cycle_counting) {
         cmp(qword[rsp + ABI_SHADOW_SPACE + offsetof(StackLayout, cycles_remaining)], 0);
-        jng(return_to_caller_mxcsr_already_exited);
+        jng(return_to_caller_mxcsr_already_exited, T_NEAR);
     }
     SwitchMxcsrOnEntry();
     LookupBlock();
@@ -415,6 +415,14 @@ void BlockOfCode::SwitchMxcsrOnEntry() {
     ldmxcsr(dword[r15 + jsi.offsetof_guest_MXCSR]);
 }
 
+void BlockOfCode::SaveGuestMxcsr() {
+    stmxcsr(dword[r15 + jsi.offsetof_guest_MXCSR]);
+}
+
+void BlockOfCode::LoadGuestMxcsr() {
+    ldmxcsr(dword[r15 + jsi.offsetof_guest_MXCSR]);
+}
+
 void BlockOfCode::SwitchMxcsrOnExit() {
     stmxcsr(dword[r15 + jsi.offsetof_guest_MXCSR]);
     ldmxcsr(dword[rsp + ABI_SHADOW_SPACE + offsetof(StackLayout, save_host_MXCSR)]);
@@ -446,9 +454,12 @@ void BlockOfCode::UpdateTicks() {
 }
 
 void BlockOfCode::LookupBlock() {
+    // The translator computes with floating-point numbers as well
+    SwitchMxcsrOnExit();
     cb.LookupBlock->EmitCall(*this, [this](RegList param) {
         mov(param[0], r15);
     });
+    SwitchMxcsrOnEntry();
 }
 
 void BlockOfCode::LoadRequiredFlagsForCondFromRax(IR::Cond cond) {

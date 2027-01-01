@@ -72,7 +72,9 @@ void AxxEmitX64::EmitMemoryRead(AxxEmitContext& ctx, IR::Inst* inst) {
             if (ordered) {
                 code.mfence();
             }
+            code.SaveGuestMxcsr();
             Devirtualize<callback>(conf.callbacks).EmitCall(code);
+            code.LoadGuestMxcsr();
             code.ZeroExtendFrom(bitsize, code.ABI_RETURN);
         }
         EmitCheckMemoryAbort(ctx, inst);
@@ -158,7 +160,9 @@ void AxxEmitX64::EmitMemoryWrite(AxxEmitContext& ctx, IR::Inst* inst) {
             code.CallFunction(memory_write_128);
         } else {
             ctx.reg_alloc.HostCall(nullptr, {}, args[1], args[2]);
+            code.SaveGuestMxcsr();
             Devirtualize<callback>(conf.callbacks).EmitCall(code);
+            code.LoadGuestMxcsr();
         }
         if (ordered) {
             code.mfence();
@@ -379,12 +383,14 @@ void AxxEmitX64::EmitExclusiveReadMemory(AxxEmitContext& ctx, IR::Inst* inst) {
         if (ordered) {
             code.mfence();
         }
+        code.SaveGuestMxcsr();
         code.CallLambda(
             [](AxxUserConfig& conf, Axx::VAddr vaddr) -> T {
                 return conf.global_monitor->ReadAndMark<T>(conf.processor_id, MonitorAddress(conf, vaddr), [&]() -> T {
                     return (conf.callbacks->*callback)(vaddr);
                 });
             });
+        code.LoadGuestMxcsr();
         code.ZeroExtendFrom(bitsize, code.ABI_RETURN);
     } else {
         const Xbyak::Xmm result = ctx.reg_alloc.ScratchXmm();
@@ -399,12 +405,14 @@ void AxxEmitX64::EmitExclusiveReadMemory(AxxEmitContext& ctx, IR::Inst* inst) {
         if (ordered) {
             code.mfence();
         }
+        code.SaveGuestMxcsr();
         code.CallLambda(
             [](AxxUserConfig& conf, Axx::VAddr vaddr, Vector& ret) {
                 ret = conf.global_monitor->ReadAndMark<Vector>(conf.processor_id, MonitorAddress(conf, vaddr), [&]() -> Vector {
                     return (conf.callbacks->*callback)(vaddr);
                 });
             });
+        code.LoadGuestMxcsr();
         code.movups(result, xword[rsp + ABI_SHADOW_SPACE]);
         ctx.reg_alloc.ReleaseStackSpace(16 + ABI_SHADOW_SPACE);
 
@@ -445,6 +453,7 @@ void AxxEmitX64::EmitExclusiveWriteMemory(AxxEmitContext& ctx, IR::Inst* inst) {
     if constexpr (bitsize != 128) {
         using T = mcl::unsigned_integer_of_size<bitsize>;
 
+        code.SaveGuestMxcsr();
         code.CallLambda(
             [](AxxUserConfig& conf, Axx::VAddr vaddr, T value) -> u32 {
                 return conf.global_monitor->DoExclusiveOperation<T>(conf.processor_id, MonitorAddress(conf, vaddr),
@@ -454,6 +463,7 @@ void AxxEmitX64::EmitExclusiveWriteMemory(AxxEmitContext& ctx, IR::Inst* inst) {
                          ? 0
                          : 1;
             });
+        code.LoadGuestMxcsr();
         if (ordered) {
             code.mfence();
         }
@@ -461,6 +471,7 @@ void AxxEmitX64::EmitExclusiveWriteMemory(AxxEmitContext& ctx, IR::Inst* inst) {
         ctx.reg_alloc.AllocStackSpace(16 + ABI_SHADOW_SPACE);
         code.lea(code.ABI_PARAM3, ptr[rsp + ABI_SHADOW_SPACE]);
         code.movaps(xword[code.ABI_PARAM3], xmm1);
+        code.SaveGuestMxcsr();
         code.CallLambda(
             [](AxxUserConfig& conf, Axx::VAddr vaddr, Vector& value) -> u32 {
                 return conf.global_monitor->DoExclusiveOperation<Vector>(conf.processor_id, MonitorAddress(conf, vaddr),
@@ -470,6 +481,7 @@ void AxxEmitX64::EmitExclusiveWriteMemory(AxxEmitContext& ctx, IR::Inst* inst) {
                          ? 0
                          : 1;
             });
+        code.LoadGuestMxcsr();
         if (ordered) {
             code.mfence();
         }

@@ -40,7 +40,9 @@ void A64EmitX64::GenMemory128Accessors() {
     code.add(rsp, 8 + 16 + ABI_SHADOW_SPACE);
 #else
     code.sub(rsp, 8);
+    code.SaveGuestMxcsr();
     Devirtualize<&A64::UserCallbacks::MemoryRead128>(conf.callbacks).EmitCall(code);
+    code.LoadGuestMxcsr();
     if (code.HasHostFeature(HostFeature::SSE41)) {
         code.movq(xmm1, code.ABI_RETURN);
         code.pinsrq(xmm1, code.ABI_RETURN2, 1);
@@ -60,7 +62,9 @@ void A64EmitX64::GenMemory128Accessors() {
     code.sub(rsp, 8 + 16 + ABI_SHADOW_SPACE);
     code.lea(code.ABI_PARAM3, ptr[rsp + ABI_SHADOW_SPACE]);
     code.movaps(xword[code.ABI_PARAM3], xmm1);
+    code.SaveGuestMxcsr();
     Devirtualize<&A64::UserCallbacks::MemoryWrite128>(conf.callbacks).EmitCall(code);
+    code.LoadGuestMxcsr();
     code.add(rsp, 8 + 16 + ABI_SHADOW_SPACE);
 #else
     code.sub(rsp, 8);
@@ -72,7 +76,9 @@ void A64EmitX64::GenMemory128Accessors() {
         code.punpckhqdq(xmm1, xmm1);
         code.movq(code.ABI_PARAM4, xmm1);
     }
+    code.SaveGuestMxcsr();
     Devirtualize<&A64::UserCallbacks::MemoryWrite128>(conf.callbacks).EmitCall(code);
+    code.LoadGuestMxcsr();
     code.add(rsp, 8);
 #endif
     code.ret();
@@ -86,7 +92,9 @@ void A64EmitX64::GenMemory128Accessors() {
     code.lea(code.ABI_PARAM4, ptr[rsp + ABI_SHADOW_SPACE + 16]);
     code.movaps(xword[code.ABI_PARAM3], xmm1);
     code.movaps(xword[code.ABI_PARAM4], xmm2);
+    code.SaveGuestMxcsr();
     Devirtualize<&A64::UserCallbacks::MemoryWriteExclusive128>(conf.callbacks).EmitCall(code);
+    code.LoadGuestMxcsr();
     code.add(rsp, 8 + 32 + ABI_SHADOW_SPACE);
 #else
     code.sub(rsp, 8);
@@ -103,7 +111,9 @@ void A64EmitX64::GenMemory128Accessors() {
         code.punpckhqdq(xmm2, xmm2);
         code.movq(code.ABI_PARAM6, xmm2);
     }
+    code.SaveGuestMxcsr();
     Devirtualize<&A64::UserCallbacks::MemoryWriteExclusive128>(conf.callbacks).EmitCall(code);
+    code.LoadGuestMxcsr();
     code.add(rsp, 8);
 #endif
     code.ret();
@@ -208,7 +218,9 @@ void A64EmitX64::GenFastmemFallbacks() {
                     if (ordered) {
                         code.mfence();
                     }
+                    code.SaveGuestMxcsr();
                     callback.EmitCall(code);
+                    code.LoadGuestMxcsr();
                     if (value_idx != code.ABI_RETURN.getIdx()) {
                         code.mov(Xbyak::Reg64{value_idx}, code.ABI_RETURN);
                     }
@@ -238,7 +250,9 @@ void A64EmitX64::GenFastmemFallbacks() {
                         }
                     }
                     code.ZeroExtendFrom(bitsize, code.ABI_PARAM3);
+                    code.SaveGuestMxcsr();
                     callback.EmitCall(code);
+                    code.LoadGuestMxcsr();
                     if (ordered) {
                         code.mfence();
                     }
@@ -269,7 +283,9 @@ void A64EmitX64::GenFastmemFallbacks() {
                     code.ZeroExtendFrom(bitsize, code.ABI_PARAM3);
                     code.mov(code.ABI_PARAM4, rax);
                     code.ZeroExtendFrom(bitsize, code.ABI_PARAM4);
+                    code.SaveGuestMxcsr();
                     callback.EmitCall(code);
+                    code.LoadGuestMxcsr();
                     ABI_PopCallerSaveRegistersAndAdjustStackExcept(code, HostLoc::RAX);
                     code.ret();
                     PerfMapRegister(exclusive_write_fallbacks[std::make_tuple(ordered, bitsize, vaddr_idx, value_idx)], code.getCurr(), fmt::format("a64_exclusive_write_fallback_{}", bitsize));

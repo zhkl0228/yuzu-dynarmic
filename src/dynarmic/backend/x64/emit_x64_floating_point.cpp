@@ -175,7 +175,7 @@ SharedLabel ProcessNaN(BlockOfCode& code, EmitContext& ctx, Xbyak::Xmm a) {
 template<size_t fsize>
 void PostProcessNaN(BlockOfCode& code, Xbyak::Xmm result, Xbyak::Xmm tmp) {
     code.movaps(tmp, result);
-    FCODE(cmpunordp)(tmp, tmp);
+    FCODE(cmpunords)(tmp, tmp);  // What is above the scalar may be anything, also a signaling NaN
     ICODE(psll)(tmp, int(fsize - 1));
     code.xorps(result, tmp);
 }
@@ -1487,6 +1487,12 @@ void EmitX64::EmitFPCompare64(EmitContext& ctx, IR::Inst* inst) {
     ctx.reg_alloc.DefineValue(inst, nzcv);
 }
 
+/// There is no conversion of a single half, and those of the others would raise their exceptions.
+static void ZeroAboveHalf(BlockOfCode& code, Xbyak::Xmm result, Xbyak::Xmm value) {
+    code.vpslldq(result, value, 14);
+    code.vpsrldq(result, result, 14);
+}
+
 void EmitX64::EmitFPHalfToDouble(EmitContext& ctx, IR::Inst* inst) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
     const auto rounding_mode = static_cast<FP::RoundingMode>(args[1].GetImmediateU8());
@@ -1496,7 +1502,8 @@ void EmitX64::EmitFPHalfToDouble(EmitContext& ctx, IR::Inst* inst) {
         const Xbyak::Xmm value = ctx.reg_alloc.UseXmm(args[0]);
 
         // Double-conversion here is acceptable as this is expanding precision.
-        code.vcvtph2ps(result, value);
+        ZeroAboveHalf(code, result, value);
+        code.vcvtph2ps(result, result);
         code.vcvtps2pd(result, result);
         if (ctx.FPCR().DN()) {
             ForceToDefaultNaN<64>(code, result);
@@ -1521,7 +1528,8 @@ void EmitX64::EmitFPHalfToSingle(EmitContext& ctx, IR::Inst* inst) {
         const Xbyak::Xmm result = ctx.reg_alloc.ScratchXmm();
         const Xbyak::Xmm value = ctx.reg_alloc.UseXmm(args[0]);
 
-        code.vcvtph2ps(result, value);
+        ZeroAboveHalf(code, result, value);
+        code.vcvtph2ps(result, result);
         if (ctx.FPCR().DN()) {
             ForceToDefaultNaN<32>(code, result);
         }
@@ -1570,6 +1578,7 @@ void EmitX64::EmitFPSingleToHalf(EmitContext& ctx, IR::Inst* inst) {
         if (ctx.FPCR().DN()) {
             ForceToDefaultNaN<32>(code, result);
         }
+        code.insertps(result, result, 0b1110);  // Zeroes the other three, which would be converted as well and raise their exceptions
         code.vcvtps2ph(result, result, static_cast<u8>(*round_imm));
 
         ctx.reg_alloc.DefineValue(inst, result);

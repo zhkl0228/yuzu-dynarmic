@@ -3,6 +3,7 @@
  */
 
 #include <array>
+#include <optional>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -38,6 +39,10 @@ struct FpStatusEnv final : A64TestEnv {
         return conf;
     }
 
+    std::optional<std::uint32_t> MemoryReadCode(u64 vaddr) override {
+        RaiseAllFlagsOfHost();
+        return A64TestEnv::MemoryReadCode(vaddr);
+    }
     std::uint64_t MemoryRead64(u64 vaddr) override {
         RaiseAllFlagsOfHost();
         return A64TestEnv::MemoryRead64(vaddr);
@@ -138,4 +143,31 @@ TEST_CASE("A64: Cumulative flags from one run to the next", "[a64]") {
     CHECK(jit.GetFpsr() == division_by_zero);
     Run(jit, env, 0, mapped);
     CHECK(jit.GetFpsr() == (division_by_zero | inexact));
+}
+
+TEST_CASE("A64: What is above a scalar raises no cumulative flags", "[a64]") {
+    A64TestEnv env;
+    A64::Jit jit{A64::UserConfig{&env}};
+
+    oaknut::VectorCodeGenerator code{env.code_mem, nullptr};
+    // The registers of the host still have the lanes of V2 when the scalars are computed
+    code.FMOV(W5, S2);
+    code.UCVTF(S3, W5);
+    code.FSQRT(S4, S3);
+    code.FCVT(H6, S3);
+    code.FCVT(S7, H6);
+    code.FCVT(D8, H6);
+    code.dw(0x1400'0000);  // B .
+
+    constexpr u64 signaling_nan = 0x7F80'0001;
+    jit.SetVector(2, {signaling_nan << 32 | 4, signaling_nan << 32 | signaling_nan});
+    env.ticks_left = env.code_mem.size();
+    jit.Run();
+
+    REQUIRE(jit.GetVector(3) == Vector{0x4080'0000, 0});
+    REQUIRE(jit.GetVector(4) == Vector{0x4000'0000, 0});
+    REQUIRE(jit.GetVector(6) == Vector{0x4400, 0});
+    REQUIRE(jit.GetVector(7) == Vector{0x4080'0000, 0});
+    REQUIRE(jit.GetVector(8) == Vector{0x4010'0000'0000'0000, 0});
+    REQUIRE(jit.GetFpsr() == 0);
 }

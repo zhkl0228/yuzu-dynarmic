@@ -60,7 +60,9 @@ void A32EmitX64::GenFastmemFallbacks() {
                     if (ordered) {
                         code.mfence();
                     }
+                    code.SaveGuestMxcsr();
                     callback.EmitCall(code);
+                    code.LoadGuestMxcsr();
                     if (value_idx != code.ABI_RETURN.getIdx()) {
                         code.mov(Xbyak::Reg64{value_idx}, code.ABI_RETURN);
                     }
@@ -90,7 +92,9 @@ void A32EmitX64::GenFastmemFallbacks() {
                         }
                     }
                     code.ZeroExtendFrom(bitsize, code.ABI_PARAM3);
+                    code.SaveGuestMxcsr();
                     callback.EmitCall(code);
+                    code.LoadGuestMxcsr();
                     if (ordered) {
                         code.mfence();
                     }
@@ -121,7 +125,9 @@ void A32EmitX64::GenFastmemFallbacks() {
                     code.ZeroExtendFrom(bitsize, code.ABI_PARAM3);
                     code.mov(code.ABI_PARAM4, rax);
                     code.ZeroExtendFrom(bitsize, code.ABI_PARAM4);
+                    code.SaveGuestMxcsr();
                     callback.EmitCall(code);
+                    code.LoadGuestMxcsr();
                     ABI_PopCallerSaveRegistersAndAdjustStackExcept(code, HostLoc::RAX);
                     code.ret();
                     PerfMapRegister(exclusive_write_fallbacks[std::make_tuple(ordered, bitsize, vaddr_idx, value_idx)], code.getCurr(), fmt::format("a32_exclusive_write_fallback_{}", bitsize));
