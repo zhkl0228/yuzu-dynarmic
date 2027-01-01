@@ -5,8 +5,10 @@
 
 #pragma once
 
+#include <cstdlib>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -81,6 +83,8 @@ protected:
     /// The same as a function of the prelude for an exclusive write, but with the arguments in the scratch registers, or the
     /// value in Q0, and the result in the first of them. It keeps all others.
     void* EmitWrappedExclusiveWrite(const void* exclusive_write);
+    /// Goes on with the block at the location in X0, which is the one of the state. Needs the two returns of the prelude.
+    void* EmitFastDispatch(bool enable_cycle_counting);
 
     void Link(const EmittedBlockInfo& block_info);
     void LinkBlock(CodePtr entry_point, const BlockRelocation& relocation, CodePtr target_ptr);
@@ -112,6 +116,17 @@ protected:
     // The blocks that link to a location
     tsl::robin_map<IR::LocationDescriptor, std::vector<const EmittedBlockInfo*>> block_references;
 
+    /// Where the indirect branches go, for the code of the prelude. An entry has the complement of its location, so that the zeros of
+    /// new memory are an entry for none.
+    struct FastDispatchEntry {
+        u64 not_location;
+        CodePtr entry_point;
+    };
+    static constexpr size_t fast_dispatch_table_size = size_t(1) << 14;
+    const std::unique_ptr<FastDispatchEntry[], decltype(&std::free)> fast_dispatch_table;
+
+    FastDispatchEntry& GetFastDispatchEntry(IR::LocationDescriptor descriptor) const;
+
     // Synchronized at once, as the barriers take longer than the lines of the few instructions between them
     std::vector<std::pair<CodePtr, size_t>> written_code;
 
@@ -126,6 +141,7 @@ protected:
         RunCodeFuncType run_code;
         RunCodeFuncType step_code;
         void* return_to_dispatcher;
+        void* fast_dispatch;
         void* return_from_run_code;
 
         void* read_memory_8;

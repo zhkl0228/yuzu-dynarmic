@@ -31,6 +31,7 @@ oaknut::Label EmitA64Cond(oaknut::CodeGenerator& code, EmitContext&, IR::Cond co
 }
 
 void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Terminal terminal, IR::LocationDescriptor initial_location, bool is_single_step);
+void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::FastDispatchHint, IR::LocationDescriptor, bool is_single_step);
 
 // As the x64 backend has it: the pc at the instructions, which InterpreterFallback runs, then back to the dispatcher
 void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Interpret terminal, IR::LocationDescriptor, bool) {
@@ -76,17 +77,21 @@ void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Li
     EmitRelocation(code, ctx, LinkTarget::ReturnToDispatcher);
 }
 
-void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::PopRSBHint, IR::LocationDescriptor, bool is_single_step) {
+// Outputs X0 = the location of the state. Clobbers X1.
+static void EmitLocationOfState(oaknut::CodeGenerator& code) {
+    code.MOV(W1, A64::LocationDescriptor::fpcr_mask);
+    code.LDR(W0, Xstate, offsetof(A64JitState, fpcr));
+    code.AND(W0, W0, W1);
+    code.LDR(X1, Xstate, offsetof(A64JitState, pc));
+    code.AND(X1, X1, A64::LocationDescriptor::pc_mask);
+    code.ORR(X0, X1, X0, LSL, A64::LocationDescriptor::fpcr_shift);
+}
+
+void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::PopRSBHint, IR::LocationDescriptor initial_location, bool is_single_step) {
     if (ctx.conf.HasOptimization(OptimizationFlag::ReturnStackBuffer) && !is_single_step) {
         oaknut::Label fail;
 
-        code.MOV(Wscratch0, A64::LocationDescriptor::fpcr_mask);
-        code.LDR(W0, Xstate, offsetof(A64JitState, fpcr));
-        code.LDR(X1, Xstate, offsetof(A64JitState, pc));
-        code.AND(W0, W0, Wscratch0);
-        code.AND(X1, X1, A64::LocationDescriptor::pc_mask);
-        code.LSL(X0, X0, A64::LocationDescriptor::fpcr_shift);
-        code.ORR(X0, X0, X1);
+        EmitLocationOfState(code);
 
         code.LDR(Wscratch2, SP, offsetof(StackLayout, rsb_ptr));
         code.AND(Wscratch2, Wscratch2, RSBIndexMask);
@@ -103,13 +108,17 @@ void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Po
         code.l(fail);
     }
 
-    EmitRelocation(code, ctx, LinkTarget::ReturnToDispatcher);
+    EmitA64Terminal(code, ctx, IR::Term::FastDispatchHint{}, initial_location, is_single_step);
 }
 
-void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::FastDispatchHint, IR::LocationDescriptor, bool) {
-    EmitRelocation(code, ctx, LinkTarget::ReturnToDispatcher);
+void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::FastDispatchHint, IR::LocationDescriptor, bool is_single_step) {
+    if (ctx.conf.HasOptimization(OptimizationFlag::FastDispatch) && !is_single_step) {
+        EmitLocationOfState(code);
+        EmitRelocation(code, ctx, LinkTarget::FastDispatch);
+        return;
+    }
 
-    // TODO: Implement FastDispatchHint optimization
+    EmitRelocation(code, ctx, LinkTarget::ReturnToDispatcher);
 }
 
 void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::If terminal, IR::LocationDescriptor initial_location, bool is_single_step) {

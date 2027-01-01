@@ -360,6 +360,8 @@ void A32AddressSpace::EmitPrelude() {
         code.dx(mcl::bit_cast<u64>(Common::FptrCast(fn)));
     }
 
+    prelude_info.fast_dispatch = EmitFastDispatch(conf.enable_cycle_counting);
+
     prelude_info.return_from_run_code = code.xptr<void*>();
     {
         code.l(return_from_run_code);

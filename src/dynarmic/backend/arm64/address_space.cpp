@@ -4,6 +4,7 @@
  */
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <iterator>
 #include <utility>
@@ -24,6 +25,9 @@
 
 namespace Dynarmic::Backend::Arm64 {
 
+/// Instructions are at even addresses. The bits above those of the index are mixed in, as libraries look alike.
+constexpr size_t fast_dispatch_hash_shift = 16;
+
 /// The most a BlockRelocation takes: ADRL is two instructions
 constexpr size_t max_link_size = 8;
 
@@ -32,6 +36,7 @@ AddressSpace::AddressSpace(size_t code_cache_size, std::function<void()> request
         , request_clear(std::move(request_clear))
         , mem(code_cache_size)
         , code(mem.ptr(), mem.ptr())
+        , fast_dispatch_table(static_cast<FastDispatchEntry*>(std::calloc(fast_dispatch_table_size, sizeof(FastDispatchEntry))), &std::free)
         , fastmem_manager(exception_handler) {
     ASSERT_MSG(code_cache_size <= 128 * 1024 * 1024, "code_cache_size > 128 MiB not currently supported");
 
@@ -89,7 +94,16 @@ CodePtr AddressSpace::GetNext(IR::LocationDescriptor descriptor) {
         return reinterpret_cast<CodePtr>(prelude_info.return_from_run_code);
     }
     const CodePtr next = translation_failure.Catch([&] { return GetOrEmit(descriptor); });
-    return next ? next : reinterpret_cast<CodePtr>(prelude_info.return_from_run_code);
+    if (!next) {
+        return reinterpret_cast<CodePtr>(prelude_info.return_from_run_code);
+    }
+    GetFastDispatchEntry(descriptor) = {~descriptor.Value(), next};
+    return next;
+}
+
+AddressSpace::FastDispatchEntry& AddressSpace::GetFastDispatchEntry(IR::LocationDescriptor descriptor) const {
+    const u64 location = descriptor.Value();
+    return fast_dispatch_table[((location ^ (location >> fast_dispatch_hash_shift)) >> 1) % fast_dispatch_table_size];
 }
 
 void AddressSpace::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescriptor>& descriptors) {
@@ -104,6 +118,9 @@ void AddressSpace::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescri
         // Unlink before removal because InvalidateBasicBlocks can be called within a fastmem callback,
         // and the currently executing block may have references to itself which need to be unlinked.
         RelinkForDescriptor(descriptor, nullptr);
+        if (FastDispatchEntry& entry = GetFastDispatchEntry(descriptor); entry.not_location == ~descriptor.Value()) {
+            entry = {};
+        }
 
         block_entries.erase(iter);
     }
@@ -116,6 +133,7 @@ void AddressSpace::ClearCache() {
     block_entries.clear();
     emitted_blocks.clear();
     block_references.clear();
+    std::fill_n(fast_dispatch_table.get(), fast_dispatch_table_size, FastDispatchEntry{});
     code.set_offset(prelude_info.end_of_prelude);
 }
 
@@ -165,6 +183,35 @@ void* AddressSpace::EmitWrappedExclusiveWrite(const void* exclusive_write) {
     return target;
 }
 
+void* AddressSpace::EmitFastDispatch(bool enable_cycle_counting) {
+    using namespace oaknut::util;
+
+    static_assert(sizeof(FastDispatchEntry) == 16 && offsetof(FastDispatchEntry, entry_point) == 8);
+
+    oaknut::Label miss;
+
+    void* target = code.xptr<void*>();
+    code.LDAR(Wscratch0, Xhalt);
+    code.CBNZ(Wscratch0, miss);
+    if (enable_cycle_counting) {
+        code.CMP(Xticks, 0);
+        code.B(LE, miss);
+    }
+
+    code.MOV(X1, mcl::bit_cast<u64>(fast_dispatch_table.get()));
+    code.EOR(X2, X0, X0, LSR, fast_dispatch_hash_shift);
+    code.AND(X2, X2, (fast_dispatch_table_size - 1) << 1);
+    code.ADD(X1, X1, X2, LSL, 3);
+    code.LDP(X2, X3, X1);
+    code.EON(X2, X2, X0);
+    code.CBNZ(X2, miss);
+    code.BR(X3);
+
+    code.l(miss);
+    code.B(prelude_info.return_to_dispatcher);
+    return target;
+}
+
 void AddressSpace::Link(const EmittedBlockInfo& block_info) {
     using namespace oaknut;
     using namespace oaknut::util;
@@ -176,6 +223,9 @@ void AddressSpace::Link(const EmittedBlockInfo& block_info) {
         switch (target) {
         case LinkTarget::ReturnToDispatcher:
             c.B(prelude_info.return_to_dispatcher);
+            break;
+        case LinkTarget::FastDispatch:
+            c.B(prelude_info.fast_dispatch);
             break;
         case LinkTarget::ReturnFromRunCode:
             c.B(prelude_info.return_from_run_code);
