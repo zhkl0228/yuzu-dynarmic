@@ -30,6 +30,7 @@ if ("A64" IN_LIST DYNARMIC_FRONTENDS)
 
     target_sources(dynarmic_tests PRIVATE
         A64/a64.cpp
+        A64/bit_fields.cpp
         A64/exclusive_page_table.cpp
         A64/fast_dispatch.cpp
         A64/fibonacci.cpp

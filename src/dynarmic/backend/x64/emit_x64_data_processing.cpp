@@ -230,6 +230,74 @@ void EmitX64::EmitExtractRegister64(Dynarmic::Backend::X64::EmitContext& ctx, IR
     EmitExtractRegister(code, ctx, inst, 64);
 }
 
+static void EmitExtractBits(BlockOfCode& code, EmitContext& ctx, IR::Inst* inst, int bit_size, bool is_signed) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+
+    const Xbyak::Reg result = ctx.reg_alloc.UseScratchGpr(args[0]).changeBit(bit_size);
+    const int lsb = args[1].GetImmediateU8();
+    const int width = args[2].GetImmediateU8();
+
+    if (lsb + width != bit_size) {
+        code.shl(result, bit_size - lsb - width);
+    }
+    if (is_signed) {
+        code.sar(result, bit_size - width);
+    } else {
+        code.shr(result, bit_size - width);
+    }
+
+    ctx.reg_alloc.DefineValue(inst, result);
+}
+
+void EmitX64::EmitExtractBits32(EmitContext& ctx, IR::Inst* inst) {
+    EmitExtractBits(code, ctx, inst, 32, false);
+}
+
+void EmitX64::EmitExtractBits64(EmitContext& ctx, IR::Inst* inst) {
+    EmitExtractBits(code, ctx, inst, 64, false);
+}
+
+void EmitX64::EmitSignedExtractBits32(EmitContext& ctx, IR::Inst* inst) {
+    EmitExtractBits(code, ctx, inst, 32, true);
+}
+
+void EmitX64::EmitSignedExtractBits64(EmitContext& ctx, IR::Inst* inst) {
+    EmitExtractBits(code, ctx, inst, 64, true);
+}
+
+static void EmitInsertBits(BlockOfCode& code, EmitContext& ctx, IR::Inst* inst, int bit_size) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+
+    const Xbyak::Reg result = ctx.reg_alloc.UseScratchGpr(args[0]).changeBit(bit_size);
+    const Xbyak::Reg bits = ctx.reg_alloc.UseScratchGpr(args[1]).changeBit(bit_size);
+    const int lsb = args[2].GetImmediateU8();
+    const u64 mask = mcl::bit::ones<u64>(args[3].GetImmediateU8()) << lsb;
+
+    // result ^= (result ^ bits) & mask
+    if (lsb != 0) {
+        code.shl(bits, lsb);
+    }
+    code.xor_(bits, result);
+    if (bit_size == 32 || mask <= 0x7fff'ffff) {
+        code.and_(bits, static_cast<u32>(mask));
+    } else {
+        const Xbyak::Reg64 tmp = ctx.reg_alloc.ScratchGpr();
+        code.mov(tmp, mask);
+        code.and_(bits, tmp);
+    }
+    code.xor_(result, bits);
+
+    ctx.reg_alloc.DefineValue(inst, result);
+}
+
+void EmitX64::EmitInsertBits32(EmitContext& ctx, IR::Inst* inst) {
+    EmitInsertBits(code, ctx, inst, 32);
+}
+
+void EmitX64::EmitInsertBits64(EmitContext& ctx, IR::Inst* inst) {
+    EmitInsertBits(code, ctx, inst, 64);
+}
+
 static void EmitReplicateBit(BlockOfCode& code, EmitContext& ctx, IR::Inst* inst, int bit_size) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
 

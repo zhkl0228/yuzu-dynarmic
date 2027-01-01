@@ -273,6 +273,27 @@ void FoldMultiply(IR::Inst& inst, bool is_32_bit) {
 }
 
 // Folds NOT operations if the contained value is an immediate.
+void FoldExtractBits(IR::Inst& inst, bool is_32_bit, bool is_signed) {
+    if (!inst.AreAllArgsImmediates()) {
+        return;
+    }
+
+    const size_t lsb = inst.GetArg(1).GetU8();
+    const size_t width = inst.GetArg(2).GetU8();
+    const u64 bits = (inst.GetArg(0).GetImmediateAsU64() >> lsb) & mcl::bit::ones<u64>(width);
+    ReplaceUsesWith(inst, is_32_bit, is_signed ? mcl::bit::sign_extend(width, bits) : bits);
+}
+
+void FoldInsertBits(IR::Inst& inst, bool is_32_bit) {
+    if (!inst.AreAllArgsImmediates()) {
+        return;
+    }
+
+    const size_t lsb = inst.GetArg(2).GetU8();
+    const u64 mask = mcl::bit::ones<u64>(inst.GetArg(3).GetU8()) << lsb;
+    ReplaceUsesWith(inst, is_32_bit, (inst.GetArg(0).GetImmediateAsU64() & ~mask) | ((inst.GetArg(1).GetImmediateAsU64() << lsb) & mask));
+}
+
 void FoldNOT(IR::Inst& inst, bool is_32_bit) {
     const auto operand = inst.GetArg(0);
 
@@ -488,6 +509,16 @@ void ConstantPropagation(IR::Block& block) {
             if (inst.AreAllArgsImmediates()) {
                 ReplaceUsesWith(inst, false, mcl::bit::rotate_right<u64>(inst.GetArg(0).GetU64(), inst.GetArg(1).GetU64()));
             }
+            break;
+        case Op::ExtractBits32:
+        case Op::ExtractBits64:
+        case Op::SignedExtractBits32:
+        case Op::SignedExtractBits64:
+            FoldExtractBits(inst, opcode == Op::ExtractBits32 || opcode == Op::SignedExtractBits32, opcode == Op::SignedExtractBits32 || opcode == Op::SignedExtractBits64);
+            break;
+        case Op::InsertBits32:
+        case Op::InsertBits64:
+            FoldInsertBits(inst, opcode == Op::InsertBits32);
             break;
         case Op::Add32:
         case Op::Add64:

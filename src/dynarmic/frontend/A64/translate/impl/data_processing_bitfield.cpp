@@ -16,23 +16,16 @@ bool TranslatorVisitor::SBFM(bool sf, bool N, Imm<6> immr, Imm<6> imms, Reg Rn, 
         return ReservedValue();
     }
 
-    const u8 R = immr.ZeroExtend<u8>();
-    const u8 S = imms.ZeroExtend<u8>();
-    const auto masks = DecodeBitMasks(N, imms, immr, false);
-    if (!masks) {
-        return ReservedValue();
-    }
-
     const size_t datasize = sf ? 64 : 32;
+    const size_t R = immr.ZeroExtend<size_t>();
+    const size_t S = imms.ZeroExtend<size_t>();
     const auto src = X(datasize, Rn);
 
-    auto bot = ir.And(ir.RotateRight(src, ir.Imm8(R)), I(datasize, masks->wmask));
-    auto top = ir.ReplicateBit(src, S);
-
-    top = ir.And(top, I(datasize, ~masks->tmask));
-    bot = ir.And(bot, I(datasize, masks->tmask));
-
-    X(datasize, Rd, ir.Or(top, bot));
+    if (R <= S) {
+        X(datasize, Rd, ir.SignedExtractBits(src, R, S - R + 1));
+    } else {
+        X(datasize, Rd, ir.LogicalShiftLeft(ir.SignedExtractBits(src, 0, S + 1), ir.Imm8(static_cast<u8>(datasize - R))));
+    }
     return true;
 }
 
@@ -45,19 +38,19 @@ bool TranslatorVisitor::BFM(bool sf, bool N, Imm<6> immr, Imm<6> imms, Reg Rn, R
         return ReservedValue();
     }
 
-    const u8 R = immr.ZeroExtend<u8>();
-    const auto masks = DecodeBitMasks(N, imms, immr, false);
-    if (!masks) {
-        return ReservedValue();
-    }
-
     const size_t datasize = sf ? 64 : 32;
+    const size_t R = immr.ZeroExtend<size_t>();
+    const size_t S = imms.ZeroExtend<size_t>();
     const auto dst = X(datasize, Rd);
     const auto src = X(datasize, Rn);
 
-    const auto bot = ir.Or(ir.And(dst, I(datasize, ~masks->wmask)), ir.And(ir.RotateRight(src, ir.Imm8(R)), I(datasize, masks->wmask)));
-
-    X(datasize, Rd, ir.Or(ir.And(dst, I(datasize, ~masks->tmask)), ir.And(bot, I(datasize, masks->tmask))));
+    if (R == 0) {
+        X(datasize, Rd, ir.InsertBits(dst, src, 0, S + 1));
+    } else if (R <= S) {
+        X(datasize, Rd, ir.InsertBits(dst, ir.ExtractBits(src, R, S - R + 1), 0, S - R + 1));
+    } else {
+        X(datasize, Rd, ir.InsertBits(dst, src, datasize - R, S + 1));
+    }
     return true;
 }
 
@@ -70,17 +63,18 @@ bool TranslatorVisitor::UBFM(bool sf, bool N, Imm<6> immr, Imm<6> imms, Reg Rn, 
         return ReservedValue();
     }
 
-    const u8 R = immr.ZeroExtend<u8>();
-    const auto masks = DecodeBitMasks(N, imms, immr, false);
-    if (!masks) {
-        return ReservedValue();
-    }
-
     const size_t datasize = sf ? 64 : 32;
+    const size_t R = immr.ZeroExtend<size_t>();
+    const size_t S = imms.ZeroExtend<size_t>();
     const auto src = X(datasize, Rn);
-    const auto bot = ir.And(ir.RotateRight(src, ir.Imm8(R)), I(datasize, masks->wmask));
 
-    X(datasize, Rd, ir.And(bot, I(datasize, masks->tmask)));
+    if (R <= S) {
+        X(datasize, Rd, ir.ExtractBits(src, R, S - R + 1));
+    } else if (S + 1 == R) {
+        X(datasize, Rd, ir.LogicalShiftLeft(src, ir.Imm8(static_cast<u8>(datasize - R))));
+    } else {
+        X(datasize, Rd, ir.InsertBits(I(datasize, 0), src, datasize - R, S + 1));
+    }
     return true;
 }
 

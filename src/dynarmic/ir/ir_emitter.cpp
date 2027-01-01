@@ -485,6 +485,34 @@ U32U64 IREmitter::ExtractRegister(const U32U64& a, const U32U64& b, const U8& ls
     return Inst<U64>(Opcode::ExtractRegister64, a, b, lsb);
 }
 
+U32U64 IREmitter::ExtractBits(const U32U64& a, size_t lsb, size_t width) {
+    ASSERT(width != 0 && lsb + width <= (a.GetType() == IR::Type::U32 ? 32 : 64));
+    if (a.GetType() == IR::Type::U32) {
+        return Inst<U32>(Opcode::ExtractBits32, a, Imm8(static_cast<u8>(lsb)), Imm8(static_cast<u8>(width)));
+    }
+
+    return Inst<U64>(Opcode::ExtractBits64, a, Imm8(static_cast<u8>(lsb)), Imm8(static_cast<u8>(width)));
+}
+
+U32U64 IREmitter::SignedExtractBits(const U32U64& a, size_t lsb, size_t width) {
+    ASSERT(width != 0 && lsb + width <= (a.GetType() == IR::Type::U32 ? 32 : 64));
+    if (a.GetType() == IR::Type::U32) {
+        return Inst<U32>(Opcode::SignedExtractBits32, a, Imm8(static_cast<u8>(lsb)), Imm8(static_cast<u8>(width)));
+    }
+
+    return Inst<U64>(Opcode::SignedExtractBits64, a, Imm8(static_cast<u8>(lsb)), Imm8(static_cast<u8>(width)));
+}
+
+U32U64 IREmitter::InsertBits(const U32U64& a, const U32U64& b, size_t lsb, size_t width) {
+    ASSERT(a.GetType() == b.GetType());
+    ASSERT(width != 0 && lsb + width <= (a.GetType() == IR::Type::U32 ? 32 : 64));
+    if (a.GetType() == IR::Type::U32) {
+        return Inst<U32>(Opcode::InsertBits32, a, b, Imm8(static_cast<u8>(lsb)), Imm8(static_cast<u8>(width)));
+    }
+
+    return Inst<U64>(Opcode::InsertBits64, a, b, Imm8(static_cast<u8>(lsb)), Imm8(static_cast<u8>(width)));
+}
+
 U32U64 IREmitter::ReplicateBit(const U32U64& a, u8 bit) {
     if (a.GetType() == IR::Type::U32) {
         ASSERT(bit < 32);

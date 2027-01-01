@@ -144,6 +144,12 @@ public:
     U64 ByteReverseDual(const U64& a);
     U32U64 CountLeadingZeros(const U32U64& a);
     U32U64 ExtractRegister(const U32U64& a, const U32U64& b, const U8& lsb);
+    /// Bits lsb..lsb+width-1 of a, with zeros above them
+    U32U64 ExtractBits(const U32U64& a, size_t lsb, size_t width);
+    /// Bits lsb..lsb+width-1 of a, with copies of the last one above them
+    U32U64 SignedExtractBits(const U32U64& a, size_t lsb, size_t width);
+    /// a with the lowest bits of b at lsb..lsb+width-1
+    U32U64 InsertBits(const U32U64& a, const U32U64& b, size_t lsb, size_t width);
     U32U64 ReplicateBit(const U32U64& a, u8 bit);
     U32U64 MaxSigned(const U32U64& a, const U32U64& b);
     U32U64 MaxUnsigned(const U32U64& a, const U32U64& b);

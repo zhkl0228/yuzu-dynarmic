@@ -1426,6 +1426,68 @@ void EmitIR<IR::Opcode::ExtractRegister64>(oaknut::CodeGenerator& code, EmitCont
     code.EXTR(Xresult, Xop2, Xop1, lsb);  // NB: flipped
 }
 
+template<size_t bitsize, typename EmitFn>
+static void EmitExtractBits(EmitContext& ctx, IR::Inst* inst, EmitFn emit) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Rresult = ctx.reg_alloc.WriteReg<bitsize>(inst);
+    auto Roperand = ctx.reg_alloc.ReadReg<bitsize>(args[0]);
+    RegAlloc::Realize(Rresult, Roperand);
+
+    emit(*Rresult, *Roperand, args[1].GetImmediateU8(), args[2].GetImmediateU8());
+}
+
+template<size_t bitsize>
+static void EmitInsertBits(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    const u8 lsb = args[2].GetImmediateU8();
+    const u8 width = args[3].GetImmediateU8();
+
+    if (args[0].IsImmediate() && args[0].GetImmediateU64() == 0) {
+        auto Rresult = ctx.reg_alloc.WriteReg<bitsize>(inst);
+        auto Rbits = ctx.reg_alloc.ReadReg<bitsize>(args[1]);
+        RegAlloc::Realize(Rresult, Rbits);
+
+        code.UBFM(Rresult, Rbits, (bitsize - lsb) % bitsize, width - 1);  // UBFIZ
+        return;
+    }
+
+    auto Rresult = ctx.reg_alloc.ReadWriteReg<bitsize>(args[0], inst);
+    auto Rbits = ctx.reg_alloc.ReadReg<bitsize>(args[1]);
+    RegAlloc::Realize(Rresult, Rbits);
+
+    code.BFM(Rresult, Rbits, (bitsize - lsb) % bitsize, width - 1);  // BFI
+}
+
+template<>
+void EmitIR<IR::Opcode::ExtractBits32>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    EmitExtractBits<32>(ctx, inst, [&](auto Rresult, auto Roperand, u8 lsb, u8 width) { code.UBFM(Rresult, Roperand, lsb, lsb + width - 1); });
+}
+
+template<>
+void EmitIR<IR::Opcode::SignedExtractBits32>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    EmitExtractBits<32>(ctx, inst, [&](auto Rresult, auto Roperand, u8 lsb, u8 width) { code.SBFM(Rresult, Roperand, lsb, lsb + width - 1); });
+}
+
+template<>
+void EmitIR<IR::Opcode::InsertBits32>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    EmitInsertBits<32>(code, ctx, inst);
+}
+
+template<>
+void EmitIR<IR::Opcode::ExtractBits64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    EmitExtractBits<64>(ctx, inst, [&](auto Rresult, auto Roperand, u8 lsb, u8 width) { code.UBFM(Rresult, Roperand, lsb, lsb + width - 1); });
+}
+
+template<>
+void EmitIR<IR::Opcode::SignedExtractBits64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    EmitExtractBits<64>(ctx, inst, [&](auto Rresult, auto Roperand, u8 lsb, u8 width) { code.SBFM(Rresult, Roperand, lsb, lsb + width - 1); });
+}
+
+template<>
+void EmitIR<IR::Opcode::InsertBits64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    EmitInsertBits<64>(code, ctx, inst);
+}
+
 template<>
 void EmitIR<IR::Opcode::ReplicateBit32>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);

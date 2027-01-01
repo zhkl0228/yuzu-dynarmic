@@ -122,11 +122,7 @@ bool TranslatorVisitor::thumb32_BFI(Reg n, Imm<3> imm3, Reg d, Imm<2> imm2, Imm<
         return UnpredictableInstruction();
     }
 
-    const u32 inclusion_mask = mcl::bit::ones<u32>(msbit - lsbit + 1) << lsbit;
-    const u32 exclusion_mask = ~inclusion_mask;
-    const IR::U32 operand1 = ir.And(ir.GetRegister(d), ir.Imm32(exclusion_mask));
-    const IR::U32 operand2 = ir.And(ir.LogicalShiftLeft(ir.GetRegister(n), ir.Imm8(u8(lsbit))), ir.Imm32(inclusion_mask));
-    const IR::U32 result = ir.Or(operand1, operand2);
+    const IR::U32 result = ir.InsertBits(ir.GetRegister(d), ir.GetRegister(n), lsbit, msbit - lsbit + 1);
 
     ir.SetRegister(d, result);
     return true;
@@ -168,13 +164,7 @@ bool TranslatorVisitor::thumb32_SBFX(Reg n, Imm<3> imm3, Reg d, Imm<2> imm2, Imm
         return UnpredictableInstruction();
     }
 
-    constexpr size_t max_width = mcl::bitsizeof<u32>;
-    const auto width = widthm1_value + 1;
-    const auto left_shift_amount = static_cast<u8>(max_width - width - lsbit);
-    const auto right_shift_amount = static_cast<u8>(max_width - width);
-    const auto operand = ir.GetRegister(n);
-    const auto tmp = ir.LogicalShiftLeft(operand, ir.Imm8(left_shift_amount));
-    const auto result = ir.ArithmeticShiftRight(tmp, ir.Imm8(right_shift_amount));
+    const IR::U32 result = ir.SignedExtractBits(ir.GetRegister(n), lsbit, widthm1_value + 1);
 
     ir.SetRegister(d, result);
     return true;
@@ -213,9 +203,7 @@ bool TranslatorVisitor::thumb32_UBFX(Reg n, Imm<3> imm3, Reg d, Imm<2> imm2, Imm
         return UnpredictableInstruction();
     }
 
-    const auto operand = ir.GetRegister(n);
-    const auto mask = ir.Imm32(mcl::bit::ones<u32>(widthm1_value + 1));
-    const auto result = ir.And(ir.LogicalShiftRight(operand, ir.Imm8(u8(lsbit))), mask);
+    const IR::U32 result = ir.ExtractBits(ir.GetRegister(n), lsbit, widthm1_value + 1);
 
     ir.SetRegister(d, result);
     return true;
