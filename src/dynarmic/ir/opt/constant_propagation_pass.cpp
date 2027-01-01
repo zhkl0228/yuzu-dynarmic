@@ -95,8 +95,9 @@ void FoldAdd(IR::Inst& inst, bool is_32_bit) {
     if (!lhs.IsImmediate() && rhs.IsImmediate()) {
         const IR::Inst* lhs_inst = lhs.GetInstRecursive();
         if (lhs_inst->GetOpcode() == inst.GetOpcode() && lhs_inst->GetArg(1).IsImmediate() && lhs_inst->GetArg(2).IsImmediate()) {
-            const u64 combined = rhs.GetImmediateAsU64() + lhs_inst->GetArg(1).GetImmediateAsU64() + lhs_inst->GetArg(2).GetU1();
-            if (combined == 0) {
+            const u64 sum = rhs.GetImmediateAsU64() + lhs_inst->GetArg(1).GetImmediateAsU64() + lhs_inst->GetArg(2).GetU1();
+            const u64 combined = is_32_bit ? static_cast<u32>(sum) : sum;
+            if (combined == 0 && carry.IsZero()) {
                 inst.ReplaceUsesWith(lhs_inst->GetArg(0));
                 return;
             }

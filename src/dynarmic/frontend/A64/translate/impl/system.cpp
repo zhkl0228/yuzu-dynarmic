@@ -114,7 +114,7 @@ bool TranslatorVisitor::MSR_reg(Imm<1> o0, Imm<3> op1, Imm<4> CRn, Imm<4> CRm, I
         ir.SetFPSR(X(32, Rt));
         return true;
     case SystemRegisterEncoding::NZCV:
-        ir.SetNZCVRaw(X(32, Rt));
+        ir.SetNZCVRaw(ir.And(X(32, Rt), ir.Imm32(0xF000'0000)));
         return true;
     case SystemRegisterEncoding::TPIDR_EL0:
         ir.SetTPIDR(X(64, Rt));
