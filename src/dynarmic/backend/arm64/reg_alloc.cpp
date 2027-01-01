@@ -40,6 +40,16 @@ static HostLoc FromNumber(int number) {
     return HostLoc{static_cast<HostLoc::Kind>(number / locs_per_kind), number % locs_per_kind};
 }
 
+/// Whether one of the values needs all of a vector register
+static bool HasQuad(const HostLocInfo& info) {
+    for (const IR::Inst* value = info.first_value; value; value = value->host_state.next) {
+        if (value->GetType() == IR::Type::U128) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool IsValuelessType(IR::Type type) {
     switch (type) {
     case IR::Type::Table:
@@ -133,7 +143,7 @@ RegAlloc::ArgumentInfo RegAlloc::GetArgumentInfo(IR::Inst* inst) {
     for (size_t i = 0; i < inst->NumArgs(); i++) {
         const IR::Value arg = inst->GetArg(i);
         ret[i].value = arg;
-        if (!arg.IsImmediate() && !IsValuelessType(arg.GetType())) {
+        if (!arg.IsImmediate() && !IsValuelessType(arg.GetType()) && arg.GetInst()->host_state.emission != IR::Inst::HostState::Emission::Unneeded) {
             ASSERT_MSG(ValueLocation(arg.GetInst()), "argument must already been defined");
             ValueInfo(arg.GetInst()).uses_this_inst++;
             touched_values.push_back(arg.GetInst());
@@ -149,6 +159,7 @@ bool RegAlloc::WasValueDefined(IR::Inst* inst) const {
 void RegAlloc::PrepareForCall(std::optional<Argument::copyable_reference> arg0, std::optional<Argument::copyable_reference> arg1, std::optional<Argument::copyable_reference> arg2, std::optional<Argument::copyable_reference> arg3) {
     fpsr_manager.Spill();
     SpillFlags();
+    EmitForgetStackRange(code);
 
     // TODO: Spill into callee-save registers
 
@@ -206,6 +217,21 @@ void RegAlloc::DefineAsRegister(IR::Inst* inst, oaknut::Reg reg) {
     const HostLoc host_loc{reg.is_vector() ? HostLoc::Kind::Fpr : HostLoc::Kind::Gpr, reg.index()};
     ASSERT(ValueInfo(host_loc).IsCompletelyEmpty());
     AddValue(host_loc, inst);
+
+    // A function may leave anything above its result
+    switch (inst->GetType()) {
+    case IR::Type::U8:
+        code.UXTB(oaknut::WReg{reg.index()}, oaknut::WReg{reg.index()});
+        break;
+    case IR::Type::U16:
+        code.UXTH(oaknut::WReg{reg.index()}, oaknut::WReg{reg.index()});
+        break;
+    case IR::Type::U32:
+        code.MOV(oaknut::WReg{reg.index()}, oaknut::WReg{reg.index()});
+        break;
+    default:
+        break;
+    }
 }
 
 void RegAlloc::UpdateAllUses() {
@@ -307,30 +333,48 @@ int RegAlloc::RealizeReadImpl(const IR::Value& value) {
         return current_location->index;
     }
 
-    ASSERT(!ValueInfo(*current_location).realized);
     ASSERT(ValueInfo(*current_location).locked);
+
+    const auto occupy = [&](HostLoc to, bool copy) {
+        if (copy) {
+            ValueInfo(to).SetupScratchLocation();
+        } else {
+            MoveValues(*current_location, to).realized = true;
+        }
+    };
+    // The same value may be read from the other register file as well
+    const bool in_use = ValueInfo(*current_location).realized;
 
     if constexpr (required_kind == HostLoc::Kind::Gpr) {
         const int new_location_index = AllocateRegister(gprs, gpr_order);
         SpillGpr(new_location_index);
+        // A scalar may be the low part of a vector, which does not fit
+        const bool copy = in_use || HasQuad(ValueInfo(*current_location));
 
         switch (current_location->kind) {
         case HostLoc::Kind::Gpr:
             ASSERT_FALSE("Logic error");
             break;
         case HostLoc::Kind::Fpr:
-            code.FMOV(oaknut::XReg{new_location_index}, oaknut::DReg{current_location->index});
-            // ASSERT size fits
+            if (value.GetType() == IR::Type::U32) {
+                code.FMOV(oaknut::WReg{new_location_index}, oaknut::SReg{current_location->index});
+            } else {
+                code.FMOV(oaknut::XReg{new_location_index}, oaknut::DReg{current_location->index});
+            }
             break;
         case HostLoc::Kind::Spill:
-            code.LDR(oaknut::XReg{new_location_index}, SP, spill_offset + current_location->index * spill_slot_size);
+            if (value.GetType() == IR::Type::U32) {
+                code.LDR(oaknut::WReg{new_location_index}, SP, spill_offset + current_location->index * spill_slot_size);
+            } else {
+                code.LDR(oaknut::XReg{new_location_index}, SP, spill_offset + current_location->index * spill_slot_size);
+            }
             break;
         case HostLoc::Kind::Flags:
             code.MRS(oaknut::XReg{new_location_index}, oaknut::SystemReg::NZCV);
             break;
         }
 
-        MoveValues(*current_location, HostLoc{HostLoc::Kind::Gpr, new_location_index}).realized = true;
+        occupy(HostLoc{HostLoc::Kind::Gpr, new_location_index}, copy);
         return new_location_index;
     } else if constexpr (required_kind == HostLoc::Kind::Fpr) {
         const int new_location_index = AllocateRegister(fprs, fpr_order);
@@ -344,14 +388,14 @@ int RegAlloc::RealizeReadImpl(const IR::Value& value) {
             ASSERT_FALSE("Logic error");
             break;
         case HostLoc::Kind::Spill:
-            code.LDR(oaknut::QReg{new_location_index}, SP, spill_offset + current_location->index * spill_slot_size);
+            LoadSpill(ValueInfo(*current_location), oaknut::QReg{new_location_index}, current_location->index);
             break;
         case HostLoc::Kind::Flags:
             ASSERT_FALSE("Moving from flags into fprs is not currently supported");
             break;
         }
 
-        MoveValues(*current_location, HostLoc{HostLoc::Kind::Fpr, new_location_index}).realized = true;
+        occupy(HostLoc{HostLoc::Kind::Fpr, new_location_index}, in_use);
         return new_location_index;
     } else if constexpr (required_kind == HostLoc::Kind::Flags) {
         ASSERT_FALSE("A simple read from flags is likely a logic error.");
@@ -431,6 +475,10 @@ void RegAlloc::SpillGpr(int index) {
     }
     const int new_location_index = FindFreeSpill();
     code.STR(oaknut::XReg{index}, SP, spill_offset + new_location_index * spill_slot_size);
+    if (HasQuad(gprs[index])) {
+        // A zero extended scalar
+        code.STR(XZR, SP, spill_offset + new_location_index * spill_slot_size + sizeof(u64));
+    }
     MoveValues(HostLoc{HostLoc::Kind::Gpr, index}, HostLoc{HostLoc::Kind::Spill, new_location_index});
 }
 
@@ -444,7 +492,12 @@ void RegAlloc::SpillFpr(int index) {
     MoveValues(HostLoc{HostLoc::Kind::Fpr, index}, HostLoc{HostLoc::Kind::Spill, new_location_index});
 }
 
+bool RegAlloc::IsInFlags(const Argument& arg) const {
+    return !arg.IsImmediate() && arg.CurrentLocationKind() == HostLoc::Kind::Flags;
+}
+
 void RegAlloc::ReadWriteFlags(Argument& read, IR::Inst* write) {
+    has_state_flags = false;
     const auto current_location = ValueLocation(read.value.GetInst());
     ASSERT(current_location);
 
@@ -475,6 +528,7 @@ void RegAlloc::ReadWriteFlags(Argument& read, IR::Inst* write) {
 
 void RegAlloc::SpillFlags() {
     ASSERT(!flags.locked && !flags.realized);
+    has_state_flags = false;
     if (!flags.HasValues()) {
         return;
     }
@@ -482,6 +536,15 @@ void RegAlloc::SpillFlags() {
     SpillGpr(new_location_index);
     code.MRS(oaknut::XReg{new_location_index}, oaknut::SystemReg::NZCV);
     MoveValues(HostLoc{HostLoc::Kind::Flags, 0}, HostLoc{HostLoc::Kind::Gpr, new_location_index});
+}
+
+/// The upper half of the slot of a scalar may have anything, and a vector register with a scalar has zeros there
+void RegAlloc::LoadSpill(const HostLocInfo& info, oaknut::QReg reg, int index) {
+    if (HasQuad(info)) {
+        code.LDR(reg, SP, spill_offset + index * spill_slot_size);
+    } else {
+        code.LDR(reg.toD(), SP, spill_offset + index * spill_slot_size);
+    }
 }
 
 int RegAlloc::FindFreeSpill() const {
@@ -504,7 +567,6 @@ void RegAlloc::LoadCopyInto(const IR::Value& value, oaknut::XReg reg) {
         break;
     case HostLoc::Kind::Fpr:
         code.FMOV(reg, oaknut::DReg{current_location->index});
-        // ASSERT size fits
         break;
     case HostLoc::Kind::Spill:
         code.LDR(reg, SP, spill_offset + current_location->index * spill_slot_size);
@@ -532,8 +594,7 @@ void RegAlloc::LoadCopyInto(const IR::Value& value, oaknut::QReg reg) {
         code.MOV(reg.B16(), oaknut::QReg{current_location->index}.B16());
         break;
     case HostLoc::Kind::Spill:
-        // TODO: Minimize move size to max value width
-        code.LDR(reg, SP, spill_offset + current_location->index * spill_slot_size);
+        LoadSpill(ValueInfo(*current_location), reg, current_location->index);
         break;
     case HostLoc::Kind::Flags:
         ASSERT_FALSE("Moving from flags into fprs is not currently supported");
@@ -572,7 +633,8 @@ HostLocInfo& RegAlloc::ValueInfo(const IR::Inst* value) {
 void RegAlloc::AddValue(HostLoc host_loc, const IR::Inst* value) {
     ASSERT(!ValueLocation(value));
     HostLocInfo& info = ValueInfo(host_loc);
-    value->host_state = {ToNumber(host_loc), std::exchange(info.first_value, value)};
+    value->host_state.location = ToNumber(host_loc);
+    value->host_state.next = std::exchange(info.first_value, value);
     info.expected_uses += static_cast<u32>(value->UseCount());
     touched_values.push_back(value);
 }

@@ -24,6 +24,12 @@ constexpr oaknut::XReg Xfastmem{25};
 constexpr oaknut::XReg Xpagetable{24};
 constexpr oaknut::XReg Xwritepagetable{25};  // See separate_page_table_for_writes, which takes no fastmem
 
+// The pages around the stack pointer of the guest, where they follow each other in the host as well:
+// address a of the guest is at Xstackhost + (a - Xstackstart), when that difference is less than Xstacklimit.
+// See AddressSpace::EmitFindStackRange
+constexpr oaknut::XReg Xstackstart{21}, Xstackhost{22}, Xstacklimit{23};
+constexpr size_t max_stack_access_size = 64;
+
 constexpr oaknut::XReg Xscratch0{16}, Xscratch1{17}, Xscratch2{30};
 constexpr oaknut::WReg Wscratch0{16}, Wscratch1{17}, Wscratch2{30};
 
@@ -49,7 +55,7 @@ constexpr auto Rscratch1() {
     }
 }
 
-constexpr std::initializer_list<int> GPR_ORDER{19, 20, 21, 22, 23, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7, 8};
+constexpr std::initializer_list<int> GPR_ORDER{19, 20, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7, 8};
 constexpr std::initializer_list<int> FPR_ORDER{8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
 
 using RegisterList = u64;
@@ -72,6 +78,9 @@ constexpr RegisterList ToRegList(oaknut::Reg reg) {
 
 constexpr RegisterList ABI_CALLEE_SAVE = 0x0000ff00'7ff80000;
 constexpr RegisterList ABI_CALLER_SAVE = 0xffffffff'4000ffff;
+
+/// Has to precede everything that may change the page table, which is all code of the host that is not ours
+void EmitForgetStackRange(oaknut::CodeGenerator& code);
 
 void ABI_PushRegisters(oaknut::CodeGenerator& code, RegisterList rl, size_t stack_space);
 void ABI_PopRegisters(oaknut::CodeGenerator& code, RegisterList rl, size_t stack_space);

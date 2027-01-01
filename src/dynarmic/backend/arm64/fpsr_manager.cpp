@@ -14,18 +14,19 @@ namespace Dynarmic::Backend::Arm64 {
 using namespace oaknut::util;
 
 FpsrManager::FpsrManager(oaknut::CodeGenerator& code, size_t state_fpsr_offset, FP::FPCR guest_fpcr)
-        : code{code}, state_fpsr_offset{state_fpsr_offset}, guest_fpcr{guest_fpcr}, status{false, guest_fpcr} {}
+        : code{code}, state_fpsr_offset{state_fpsr_offset}, guest_fpcr{guest_fpcr}, status{true, guest_fpcr} {}
 
 void FpsrManager::Spill() {
     EmitBeforeCall(status);
     status = {false, guest_fpcr};
+    has_fpcr_of_block = false;
 }
 
 void FpsrManager::Load() {
     if (status.fpsr_loaded)
         return;
 
-    EmitLoad();
+    EmitLoad(code, state_fpsr_offset);
     status.fpsr_loaded = true;
 }
 
@@ -40,7 +41,7 @@ void FpsrManager::Load(FP::FPCR fpcr) {
 
 void FpsrManager::EmitBeforeCall(const Status& status) {
     if (status.fpsr_loaded) {
-        EmitSpill();
+        EmitSpill(code, state_fpsr_offset);
     }
     if (status.fpcr != guest_fpcr) {
         EmitFpcr(guest_fpcr);
@@ -49,7 +50,7 @@ void FpsrManager::EmitBeforeCall(const Status& status) {
 
 void FpsrManager::EmitAfterCall(const Status& status) {
     if (status.fpsr_loaded) {
-        EmitLoad();
+        EmitLoad(code, state_fpsr_offset);
     }
     if (status.fpcr != guest_fpcr) {
         EmitFpcr(status.fpcr);
@@ -63,7 +64,7 @@ static void EmitOnlyHostFlags(oaknut::CodeGenerator& code, size_t state_fpsr_off
     code.BIC(Wscratch1, Wscratch1, Wscratch0);
 }
 
-void FpsrManager::EmitSpill() {
+void FpsrManager::EmitSpill(oaknut::CodeGenerator& code, size_t state_fpsr_offset) {
     oaknut::Label nothing_new;
 
     EmitOnlyHostFlags(code, state_fpsr_offset);
@@ -73,7 +74,7 @@ void FpsrManager::EmitSpill() {
     code.l(nothing_new);
 }
 
-void FpsrManager::EmitLoad() {
+void FpsrManager::EmitLoad(oaknut::CodeGenerator& code, size_t state_fpsr_offset) {
     oaknut::Label nothing_else;
 
     EmitOnlyHostFlags(code, state_fpsr_offset);

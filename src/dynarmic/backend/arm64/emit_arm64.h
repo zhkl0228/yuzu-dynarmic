@@ -43,6 +43,7 @@ using CodePtr = std::byte*;
 enum class LinkTarget {
     ReturnToDispatcher,
     FastDispatch,
+    FindStackRange,
     ReturnFromRunCode,
     ReadMemory8,
     ReadMemory16,
@@ -183,6 +184,8 @@ EmittedBlockInfo EmitArm64(oaknut::CodeGenerator& code, IR::Block& block, const 
 
 template<IR::Opcode op>
 void EmitIR(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
+/// Has the flags of the state in the host. Clobbers Xscratch0 when they are not there.
+void EmitLoadStateFlags(oaknut::CodeGenerator& code, EmitContext& ctx);
 void EmitRelocation(oaknut::CodeGenerator& code, EmitContext& ctx, LinkTarget link_target);
 void EmitBlockLinkRelocation(oaknut::CodeGenerator& code, EmitContext& ctx, const IR::LocationDescriptor& descriptor, BlockRelocationType type);
 oaknut::Label EmitA32Cond(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Cond cond);

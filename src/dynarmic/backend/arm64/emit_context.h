@@ -32,6 +32,9 @@ inline SharedLabel GenSharedLabel() {
     return std::make_shared<oaknut::Label>();
 }
 
+/// For EmitContext::access_groups
+constexpr size_t max_accesses_of_group = 4;
+
 struct EmitContext {
     IR::Block& block;
     RegAlloc& reg_alloc;
@@ -41,6 +44,9 @@ struct EmitContext {
     FastmemManager& fastmem;
 
     std::vector<std::function<void()>> deferred_emits;
+
+    /// Memory accesses of one instruction of the guest that follow each other upwards
+    std::vector<std::vector<IR::Inst*>> access_groups;
 
     FP::FPCR FPCR(bool fpcr_controlled = true) const {
         const FP::FPCR fpcr = conf.descriptor_to_fpcr(block.Location());

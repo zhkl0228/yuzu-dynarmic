@@ -285,8 +285,6 @@ static void EmitGetElement(oaknut::CodeGenerator&, EmitContext& ctx, IR::Inst* i
     auto Qvalue = ctx.reg_alloc.ReadQ(args[0]);
     RegAlloc::Realize(Rresult, Qvalue);
 
-    // TODO: fpr destination
-
     emit(Rresult, Qvalue, index);
 }
 
@@ -300,14 +298,66 @@ void EmitIR<IR::Opcode::VectorGetElement16>(oaknut::CodeGenerator& code, EmitCon
     EmitGetElement<16>(code, ctx, inst, [&](auto& Wresult, auto& Qvalue, u8 index) { code.UMOV(Wresult, Qvalue->Helem()[index]); });
 }
 
+/// Where the uses want the element in a vector register. Returns whether they do.
+template<size_t size>
+static bool EmitGetElementToFpr(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    const u8 index = inst->GetArg(1).GetU8();
+    const auto& plan = inst->host_state;
+
+    if (index == 0 && plan.fpr_uses == inst->UseCount() && !plan.wants_clean_fpr) {
+        // It is the low part of that register
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        ctx.reg_alloc.DefineAsExisting(inst, args[0]);
+        return true;
+    }
+    if (!plan.wants_fpr) {
+        return false;
+    }
+
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Vresult = ctx.reg_alloc.WriteVec<size>(inst);
+    auto Qvalue = ctx.reg_alloc.ReadQ(args[0]);
+    RegAlloc::Realize(Vresult, Qvalue);
+
+    if constexpr (size == 32) {
+        if (index == 0) {
+            code.FMOV(Vresult, Qvalue->toS());
+        } else {
+            code.DUP(Vresult, Qvalue->Selem()[index]);
+        }
+    } else {
+        if (index == 0) {
+            code.FMOV(Vresult, Qvalue->toD());
+        } else {
+            code.DUP(Vresult, Qvalue->Delem()[index]);
+        }
+    }
+    return true;
+}
+
 template<>
 void EmitIR<IR::Opcode::VectorGetElement32>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    if (EmitGetElementToFpr<32>(code, ctx, inst)) {
+        return;
+    }
     EmitGetElement<32>(code, ctx, inst, [&](auto& Wresult, auto& Qvalue, u8 index) { code.UMOV(Wresult, Qvalue->Selem()[index]); });
 }
 
 template<>
 void EmitIR<IR::Opcode::VectorGetElement64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    if (EmitGetElementToFpr<64>(code, ctx, inst)) {
+        return;
+    }
     EmitGetElement<64>(code, ctx, inst, [&](auto& Xresult, auto& Qvalue, u8 index) { code.UMOV(Xresult, Qvalue->Delem()[index]); });
+}
+
+template<size_t size>
+static auto LowElement(oaknut::QReg Qvalue) {
+    if constexpr (size == 32) {
+        return Qvalue.Selem()[0];
+    } else {
+        return Qvalue.Delem()[0];
+    }
 }
 
 template<size_t size, typename EmitFn>
@@ -317,10 +367,18 @@ static void EmitSetElement(oaknut::CodeGenerator&, EmitContext& ctx, IR::Inst* i
     const u8 index = args[1].GetImmediateU8();
 
     auto Qvector = ctx.reg_alloc.ReadWriteQ(args[0], inst);
+    if constexpr (size >= 32) {
+        if (args[2].IsInFpr()) {
+            auto Vvalue = ctx.reg_alloc.ReadVec<size>(args[2]);
+            RegAlloc::Realize(Qvector, Vvalue);
+            const auto element = LowElement<size>(Vvalue->toQ());
+            emit(Qvector, element, index);
+            return;
+        }
+    }
+
     auto Rvalue = ctx.reg_alloc.ReadReg<std::max<size_t>(32, size)>(args[2]);
     RegAlloc::Realize(Qvector, Rvalue);
-
-    // TODO: fpr source
 
     emit(Qvector, Rvalue, index);
 }
@@ -439,10 +497,18 @@ template<size_t size, typename EmitFn>
 static void EmitBroadcast(oaknut::CodeGenerator&, EmitContext& ctx, IR::Inst* inst, EmitFn emit) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
     auto Qvector = ctx.reg_alloc.WriteQ(inst);
+    if constexpr (size >= 32) {
+        if (args[0].IsInFpr()) {
+            auto Vvalue = ctx.reg_alloc.ReadVec<size>(args[0]);
+            RegAlloc::Realize(Qvector, Vvalue);
+            const auto element = LowElement<size>(Vvalue->toQ());
+            emit(Qvector, element);
+            return;
+        }
+    }
+
     auto Rvalue = ctx.reg_alloc.ReadReg<std::max<size_t>(32, size)>(args[0]);
     RegAlloc::Realize(Qvector, Rvalue);
-
-    // TODO: fpr source
 
     emit(Qvector, Rvalue);
 }

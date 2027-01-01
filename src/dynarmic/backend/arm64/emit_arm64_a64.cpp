@@ -21,11 +21,9 @@ namespace Dynarmic::Backend::Arm64 {
 
 using namespace oaknut::util;
 
-oaknut::Label EmitA64Cond(oaknut::CodeGenerator& code, EmitContext&, IR::Cond cond) {
+oaknut::Label EmitA64Cond(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Cond cond) {
     oaknut::Label pass;
-    // TODO: Flags in host flags
-    code.LDR(Wscratch0, Xstate, offsetof(A64JitState, cpsr_nzcv));
-    code.MSR(oaknut::SystemReg::NZCV, Xscratch0);
+    EmitLoadStateFlags(code, ctx);
     code.B(static_cast<oaknut::Cond>(cond), pass);
     return pass;
 }
@@ -55,7 +53,7 @@ void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Li
             code.B(LE, fail);
             EmitBlockLinkRelocation(code, ctx, terminal.next, BlockRelocationType::Branch);
         } else {
-            code.LDAR(Wscratch0, Xhalt);
+            code.LDR(Wscratch0, Xhalt);
             code.CBNZ(Wscratch0, fail);
             EmitBlockLinkRelocation(code, ctx, terminal.next, BlockRelocationType::Branch);
         }
@@ -78,7 +76,18 @@ void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Li
 }
 
 // Outputs X0 = the location of the state. Clobbers X1.
-static void EmitLocationOfState(oaknut::CodeGenerator& code) {
+static void EmitLocationOfState(oaknut::CodeGenerator& code, EmitContext& ctx) {
+    if (ctx.fpsr.HasFpcrOfBlock()) {
+        const u64 fpcr = ctx.block.Location().Value() & (u64(A64::LocationDescriptor::fpcr_mask) << A64::LocationDescriptor::fpcr_shift);
+        code.LDR(X0, Xstate, offsetof(A64JitState, pc));
+        code.AND(X0, X0, A64::LocationDescriptor::pc_mask);
+        if (fpcr != 0) {
+            code.MOV(X1, fpcr);
+            code.ORR(X0, X0, X1);
+        }
+        return;
+    }
+
     code.MOV(W1, A64::LocationDescriptor::fpcr_mask);
     code.LDR(W0, Xstate, offsetof(A64JitState, fpcr));
     code.AND(W0, W0, W1);
@@ -91,7 +100,7 @@ void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Po
     if (ctx.conf.HasOptimization(OptimizationFlag::ReturnStackBuffer) && !is_single_step) {
         oaknut::Label fail;
 
-        EmitLocationOfState(code);
+        EmitLocationOfState(code, ctx);
 
         code.LDR(Wscratch2, SP, offsetof(StackLayout, rsb_ptr));
         code.AND(Wscratch2, Wscratch2, RSBIndexMask);
@@ -113,7 +122,7 @@ void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Po
 
 void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::FastDispatchHint, IR::LocationDescriptor, bool is_single_step) {
     if (ctx.conf.HasOptimization(OptimizationFlag::FastDispatch) && !is_single_step) {
-        EmitLocationOfState(code);
+        EmitLocationOfState(code, ctx);
         EmitRelocation(code, ctx, LinkTarget::FastDispatch);
         return;
     }
@@ -139,7 +148,7 @@ void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Ch
 
 void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::CheckHalt terminal, IR::LocationDescriptor initial_location, bool is_single_step) {
     oaknut::Label fail;
-    code.LDAR(Wscratch0, Xhalt);
+    code.LDR(Wscratch0, Xhalt);
     code.CBNZ(Wscratch0, fail);
     EmitA64Terminal(code, ctx, terminal.else_, initial_location, is_single_step);
     code.l(fail);
@@ -172,6 +181,7 @@ void EmitA64CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::
     code.B(EQ, end);
     code.MOV(Xscratch0, current_location.PC());
     code.STR(Xscratch0, Xstate, offsetof(A64JitState, pc));
+    ctx.fpsr.EmitLeaveAfterCall();
     EmitRelocation(code, ctx, LinkTarget::ReturnFromRunCode);
 }
 
@@ -224,6 +234,7 @@ void EmitIR<IR::Opcode::A64GetNZCVRaw>(oaknut::CodeGenerator& code, EmitContext&
 template<>
 void EmitIR<IR::Opcode::A64SetNZCVRaw>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    ctx.reg_alloc.SetHasStateFlags(ctx.reg_alloc.IsInFlags(args[0]));
     auto Wnzcv = ctx.reg_alloc.ReadW(args[0]);
     RegAlloc::Realize(Wnzcv);
 
@@ -233,6 +244,7 @@ void EmitIR<IR::Opcode::A64SetNZCVRaw>(oaknut::CodeGenerator& code, EmitContext&
 template<>
 void EmitIR<IR::Opcode::A64SetNZCV>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    ctx.reg_alloc.SetHasStateFlags(ctx.reg_alloc.IsInFlags(args[0]));
     auto Wnzcv = ctx.reg_alloc.ReadW(args[0]);
     RegAlloc::Realize(Wnzcv);
 
@@ -317,12 +329,19 @@ void EmitIR<IR::Opcode::A64SetW>(oaknut::CodeGenerator& code, EmitContext& ctx, 
 
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
 
+    const size_t offset = offsetof(A64JitState, reg) + sizeof(u64) * static_cast<size_t>(reg);
+
+    if (args[1].IsImmediate() && args[1].GetImmediateU32() == 0) {
+        code.STR(XZR, Xstate, offset);
+        return;
+    }
+
     auto Wvalue = ctx.reg_alloc.ReadW(args[1]);
     RegAlloc::Realize(Wvalue);
 
     // TODO: Detect if Gpr vs Fpr is more appropriate
-    code.MOV(*Wvalue, Wvalue);
-    code.STR(Wvalue->toX(), Xstate, offsetof(A64JitState, reg) + sizeof(u64) * static_cast<size_t>(reg));
+    // A scalar has zeros above it in its register
+    code.STR(Wvalue->toX(), Xstate, offset);
 }
 
 template<>
@@ -331,12 +350,19 @@ void EmitIR<IR::Opcode::A64SetX>(oaknut::CodeGenerator& code, EmitContext& ctx, 
 
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
 
+    const size_t offset = offsetof(A64JitState, reg) + sizeof(u64) * static_cast<size_t>(reg);
+
+    if (args[1].IsImmediate() && args[1].GetImmediateU64() == 0) {
+        code.STR(XZR, Xstate, offset);
+        return;
+    }
+
     auto Xvalue = ctx.reg_alloc.ReadX(args[1]);
     RegAlloc::Realize(Xvalue);
 
     // TODO: Detect if Gpr vs Fpr is more appropriate
 
-    code.STR(Xvalue, Xstate, offsetof(A64JitState, reg) + sizeof(u64) * static_cast<size_t>(reg));
+    code.STR(Xvalue, Xstate, offset);
 }
 
 template<>

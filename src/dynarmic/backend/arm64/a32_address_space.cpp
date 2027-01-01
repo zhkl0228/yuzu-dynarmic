@@ -9,6 +9,7 @@
 #include "dynarmic/backend/arm64/abi.h"
 #include "dynarmic/backend/arm64/devirtualize.h"
 #include "dynarmic/backend/arm64/emit_arm64.h"
+#include "dynarmic/backend/arm64/fpsr_manager.h"
 #include "dynarmic/backend/arm64/host_feature.h"
 #include "dynarmic/backend/arm64/stack_layout.h"
 #include "dynarmic/backend/exclusive_monitor_friend.h"
@@ -56,6 +57,7 @@ static void* EmitWrappedReadCallTrampoline(oaknut::CodeGenerator& code, T* this_
 
     void* target = code.xptr<void*>();
     ABI_PushRegisters(code, save_regs, 0);
+    EmitForgetStackRange(code);
     code.LDR(X0, l_this);
     code.MOV(X1, Xscratch0);
     code.LDR(Xscratch0, l_addr);
@@ -111,6 +113,7 @@ static void* EmitWrappedWriteCallTrampoline(oaknut::CodeGenerator& code, T* this
 
     void* target = code.xptr<void*>();
     ABI_PushRegisters(code, save_regs, 0);
+    EmitForgetStackRange(code);
     code.LDR(X0, l_this);
     code.MOV(X1, Xscratch0);
     code.MOV(X2, Xscratch1);
@@ -248,6 +251,7 @@ void A32AddressSpace::EmitPrelude() {
         code.MOV(X19, X0);
         code.MOV(Xstate, X1);
         code.MOV(Xhalt, X2);
+        EmitForgetStackRange(code);
         if (conf.page_table) {
             code.MOV(Xpagetable, mcl::bit_cast<u64>(conf.page_table));
         }
@@ -277,6 +281,7 @@ void A32AddressSpace::EmitPrelude() {
         code.MRS(Xscratch1, oaknut::SystemReg::FPCR);
         code.STR(Wscratch1, SP, offsetof(StackLayout, save_host_fpcr));
         code.MSR(oaknut::SystemReg::FPCR, Xscratch0);
+        FpsrManager::EmitLoad(code, offsetof(A32JitState, fpsr));
 
         code.LDAR(Wscratch0, Xhalt);
         code.CBNZ(Wscratch0, return_from_run_code);
@@ -291,6 +296,7 @@ void A32AddressSpace::EmitPrelude() {
         code.MOV(X19, X0);
         code.MOV(Xstate, X1);
         code.MOV(Xhalt, X2);
+        EmitForgetStackRange(code);
         if (conf.page_table) {
             code.MOV(Xpagetable, mcl::bit_cast<u64>(conf.page_table));
         }
@@ -319,6 +325,7 @@ void A32AddressSpace::EmitPrelude() {
         code.MRS(Xscratch1, oaknut::SystemReg::FPCR);
         code.STR(Wscratch1, SP, offsetof(StackLayout, save_host_fpcr));
         code.MSR(oaknut::SystemReg::FPCR, Xscratch0);
+        FpsrManager::EmitLoad(code, offsetof(A32JitState, fpsr));
 
         oaknut::Label step_hr_loop;
         code.l(step_hr_loop);
@@ -343,10 +350,13 @@ void A32AddressSpace::EmitPrelude() {
             code.B(LE, return_from_run_code);
         }
 
+        FpsrManager::EmitSpill(code, offsetof(A32JitState, fpsr));
+        EmitForgetStackRange(code);
         code.LDR(X0, l_this);
         code.MOV(X1, Xstate);
         code.LDR(Xscratch0, l_addr);
         code.BLR(Xscratch0);
+        FpsrManager::EmitLoad(code, offsetof(A32JitState, fpsr));
         code.BR(X0);
 
         const auto fn = [](A32AddressSpace& self, A32JitState& context) -> CodePtr {
@@ -361,10 +371,15 @@ void A32AddressSpace::EmitPrelude() {
     }
 
     prelude_info.fast_dispatch = EmitFastDispatch(conf.enable_cycle_counting);
+    if (conf.page_table) {
+        prelude_info.find_stack_range = EmitFindStackRange(GetEmitConfig());
+    }
 
     prelude_info.return_from_run_code = code.xptr<void*>();
     {
         code.l(return_from_run_code);
+
+        FpsrManager::EmitSpill(code, offsetof(A32JitState, fpsr));
 
         if (conf.enable_cycle_counting) {
             code.LDR(X1, SP, offsetof(StackLayout, cycles_to_run));

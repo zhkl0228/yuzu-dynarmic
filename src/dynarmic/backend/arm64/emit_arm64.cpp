@@ -191,6 +191,263 @@ static void EmitAddCycles(oaknut::CodeGenerator& code, EmitContext& ctx, size_t 
     }
 }
 
+namespace {
+
+enum class FprUse {
+    None,     // it reads the value from a general-purpose register
+    Either,   // from the one where it is, whatever is above it there
+    Wanted,   // from a vector register, whatever is above it there
+    Clean,    // from a vector register that has zeros above it
+};
+
+FprUse GetFprUse(const IR::Inst& inst, size_t arg, const EmitConfig& conf) {
+    switch (inst.GetOpcode()) {
+    case IR::Opcode::FPAbs32:
+    case IR::Opcode::FPAbs64:
+    case IR::Opcode::FPAdd32:
+    case IR::Opcode::FPAdd64:
+    case IR::Opcode::FPCompare32:
+    case IR::Opcode::FPCompare64:
+    case IR::Opcode::FPDiv32:
+    case IR::Opcode::FPDiv64:
+    case IR::Opcode::FPMax32:
+    case IR::Opcode::FPMax64:
+    case IR::Opcode::FPMaxNumeric32:
+    case IR::Opcode::FPMaxNumeric64:
+    case IR::Opcode::FPMin32:
+    case IR::Opcode::FPMin64:
+    case IR::Opcode::FPMinNumeric32:
+    case IR::Opcode::FPMinNumeric64:
+    case IR::Opcode::FPMul32:
+    case IR::Opcode::FPMul64:
+    case IR::Opcode::FPMulAdd32:
+    case IR::Opcode::FPMulAdd64:
+    case IR::Opcode::FPMulSub32:
+    case IR::Opcode::FPMulSub64:
+    case IR::Opcode::FPMulX32:
+    case IR::Opcode::FPMulX64:
+    case IR::Opcode::FPNeg32:
+    case IR::Opcode::FPNeg64:
+    case IR::Opcode::FPRecipEstimate32:
+    case IR::Opcode::FPRecipEstimate64:
+    case IR::Opcode::FPRecipExponent32:
+    case IR::Opcode::FPRecipExponent64:
+    case IR::Opcode::FPRecipStepFused32:
+    case IR::Opcode::FPRecipStepFused64:
+    case IR::Opcode::FPRoundInt32:
+    case IR::Opcode::FPRoundInt64:
+    case IR::Opcode::FPRSqrtEstimate32:
+    case IR::Opcode::FPRSqrtEstimate64:
+    case IR::Opcode::FPRSqrtStepFused32:
+    case IR::Opcode::FPRSqrtStepFused64:
+    case IR::Opcode::FPSqrt32:
+    case IR::Opcode::FPSqrt64:
+    case IR::Opcode::FPSub32:
+    case IR::Opcode::FPSub64:
+    case IR::Opcode::FPSingleToDouble:
+    case IR::Opcode::FPSingleToHalf:
+    case IR::Opcode::FPDoubleToHalf:
+    case IR::Opcode::FPDoubleToSingle:
+    case IR::Opcode::FPDoubleToFixedS32:
+    case IR::Opcode::FPDoubleToFixedS64:
+    case IR::Opcode::FPDoubleToFixedU32:
+    case IR::Opcode::FPDoubleToFixedU64:
+    case IR::Opcode::FPSingleToFixedS32:
+    case IR::Opcode::FPSingleToFixedS64:
+    case IR::Opcode::FPSingleToFixedU32:
+    case IR::Opcode::FPSingleToFixedU64:
+    case IR::Opcode::VectorBroadcast32:
+    case IR::Opcode::VectorBroadcast64:
+    case IR::Opcode::VectorBroadcastLower32:
+    case IR::Opcode::Pack2x64To1x128:
+    case IR::Opcode::A32SetExtendedRegister32:
+    case IR::Opcode::A32SetExtendedRegister64:
+        return FprUse::Wanted;
+    case IR::Opcode::VectorSetElement32:
+    case IR::Opcode::VectorSetElement64:
+        return arg == 2 ? FprUse::Wanted : FprUse::None;
+    case IR::Opcode::FPFixedU32ToSingle:
+    case IR::Opcode::FPFixedS32ToSingle:
+    case IR::Opcode::FPFixedU64ToDouble:
+    case IR::Opcode::FPFixedS64ToDouble:
+        return FprUse::Either;
+    case IR::Opcode::A32WriteMemory32:
+    case IR::Opcode::A32WriteMemory64:
+    case IR::Opcode::A64WriteMemory32:
+    case IR::Opcode::A64WriteMemory64:
+        return arg == 2 && conf.page_table_pointer ? FprUse::Either : FprUse::None;
+    case IR::Opcode::ZeroExtendLongToQuad:
+        return FprUse::Clean;
+    case IR::Opcode::ConditionalSelect32:
+    case IR::Opcode::ConditionalSelect64:
+        return inst.host_state.wants_fpr ? FprUse::Wanted : FprUse::None;
+    case IR::Opcode::Identity:
+    case IR::Opcode::ZeroExtendWordToLong: {
+        // It stays in the same register
+        const auto& state = inst.host_state;
+        if (state.fpr_uses != inst.UseCount()) {
+            return FprUse::None;
+        }
+        if (inst.GetOpcode() == IR::Opcode::ZeroExtendWordToLong || state.wants_clean_fpr) {
+            return state.wants_fpr ? FprUse::Clean : FprUse::None;
+        }
+        return state.wants_fpr ? FprUse::Wanted : FprUse::Either;
+    }
+    default:
+        return FprUse::None;
+    }
+}
+
+/// Moving a value between the register files takes as long as several additions
+void PlanFprUses(IR::Block& block, const EmitConfig& conf) {
+    for (auto iter = block.rbegin(); iter != block.rend(); ++iter) {
+        const IR::Inst& inst = *iter;
+        for (size_t i = 0; i < inst.NumArgs(); i++) {
+            const IR::Value arg = inst.GetArg(i);
+            if (arg.IsImmediate() || (arg.GetType() != IR::Type::U32 && arg.GetType() != IR::Type::U64)) {
+                continue;
+            }
+            const FprUse use = GetFprUse(inst, i, conf);
+            if (use == FprUse::None) {
+                continue;
+            }
+            auto& state = arg.GetInst()->host_state;
+            state.fpr_uses++;
+            state.wants_fpr |= use != FprUse::Either;
+            state.wants_clean_fpr |= use == FprUse::Clean;
+        }
+    }
+}
+
+/// The size of the accesses that are grouped
+size_t GetGroupedAccessSize(const IR::Inst& inst) {
+    switch (inst.GetOpcode()) {
+    case IR::Opcode::A32ReadMemory32:
+    case IR::Opcode::A64ReadMemory32:
+    case IR::Opcode::A32WriteMemory32:
+    case IR::Opcode::A64WriteMemory32:
+        return 4;
+    case IR::Opcode::A32ReadMemory64:
+    case IR::Opcode::A64ReadMemory64:
+    case IR::Opcode::A32WriteMemory64:
+    case IR::Opcode::A64WriteMemory64:
+        return 8;
+    case IR::Opcode::A64ReadMemory128:
+    case IR::Opcode::A64WriteMemory128:
+        return 16;
+    default:
+        return 0;
+    }
+}
+
+/// Whether an access may be emitted on the other side of it
+bool IsIndependentOfAccesses(IR::Opcode opcode) {
+    switch (opcode) {
+    case IR::Opcode::Identity:
+    case IR::Opcode::Add32:
+    case IR::Opcode::Add64:
+    case IR::Opcode::A32GetRegister:
+    case IR::Opcode::A32SetRegister:
+    case IR::Opcode::A64GetW:
+    case IR::Opcode::A64GetX:
+    case IR::Opcode::A64GetS:
+    case IR::Opcode::A64GetD:
+    case IR::Opcode::A64GetQ:
+    case IR::Opcode::VectorGetElement32:
+    case IR::Opcode::VectorGetElement64:
+        return true;
+    default:
+        return false;
+    }
+}
+
+struct AccessAddress {
+    const IR::Inst* base;
+    u64 offset;
+};
+
+AccessAddress GetAccessAddress(const IR::Inst& access) {
+    IR::Value value = access.GetArg(1);
+    u64 offset = 0;
+    while (!value.IsImmediate()) {
+        const IR::Inst* inst = value.GetInst();
+        if (inst->GetOpcode() == IR::Opcode::Identity) {
+            value = inst->GetArg(0);
+        } else if ((inst->GetOpcode() == IR::Opcode::Add32 || inst->GetOpcode() == IR::Opcode::Add64) && inst->GetArg(1).IsImmediate() && inst->GetArg(2).IsImmediate()) {
+            offset += inst->GetArg(1).GetImmediateAsU64() + inst->GetArg(2).GetImmediateAsU64();
+            value = inst->GetArg(0);
+        } else if ((inst->GetOpcode() == IR::Opcode::Sub32 || inst->GetOpcode() == IR::Opcode::Sub64) && inst->GetArg(1).IsImmediate() && inst->GetArg(2).IsImmediate()) {
+            offset += ~inst->GetArg(1).GetImmediateAsU64() + inst->GetArg(2).GetImmediateAsU64();
+            value = inst->GetArg(0);
+        } else {
+            return {inst, offset};
+        }
+    }
+    return {nullptr, offset + value.GetImmediateAsU64()};
+}
+
+/// The loads of a group go to the first one of them, the stores to the last one, where all values are there
+void PlanAccessGroups(EmitContext& ctx) {
+    const EmitConfig& conf = ctx.conf;
+    if (!conf.page_table_pointer || conf.fastmem_pointer || !conf.only_detect_misalignment_via_page_table_on_page_boundary) {
+        return;
+    }
+
+    using Emission = IR::Inst::HostState::Emission;
+
+    for (auto iter = ctx.block.begin(); iter != ctx.block.end(); ++iter) {
+        IR::Inst& first = *iter;
+        const size_t size = GetGroupedAccessSize(first);
+        if (size == 0 || first.host_state.emission != Emission::Normal || !(conf.detect_misaligned_access_via_page_table & (size * 8))) {
+            continue;
+        }
+        const bool is_write = first.IsMemoryWrite();
+        const size_t acc_type_index = is_write ? 3 : 2;
+        const auto is_ordered = [&](const IR::Inst& inst) {
+            const IR::AccType acc_type = inst.GetArg(acc_type_index).GetAccType();
+            return acc_type == IR::AccType::ORDERED || acc_type == IR::AccType::ORDEREDRW || acc_type == IR::AccType::LIMITEDORDERED;
+        };
+        if (is_ordered(first)) {
+            continue;
+        }
+
+        const AccessAddress start = GetAccessAddress(first);
+        const u64 address_mask = first.GetArg(1).GetType() == IR::Type::U32 ? 0xffff'ffff : ~u64(0);
+
+        std::vector<IR::Inst*> group{&first};
+        for (auto next = std::next(iter); next != ctx.block.end() && group.size() < max_accesses_of_group; ++next) {
+            if (next->GetOpcode() != first.GetOpcode()) {
+                if (!IsIndependentOfAccesses(next->GetOpcode())) {
+                    break;
+                }
+                continue;
+            }
+            const AccessAddress address = GetAccessAddress(*next);
+            if (next->GetArg(0).GetU64() != first.GetArg(0).GetU64() || is_ordered(*next) || address.base != start.base || ((address.offset - start.offset) & address_mask) != group.size() * size) {
+                break;
+            }
+            group.push_back(&*next);
+        }
+        if (group.size() == 1) {
+            continue;
+        }
+
+        for (IR::Inst* inst : group) {
+            inst->host_state.emission = is_write ? Emission::Later : Emission::Done;
+            const IR::Value address = inst->GetArg(1);
+            if (inst != &first && !address.IsImmediate() && address.GetInst() != start.base && address.GetInst()->UseCount() == 1 && !address.GetInst()->HasAssociatedPseudoOperation()) {
+                address.GetInst()->host_state.emission = Emission::Unneeded;
+            }
+        }
+        IR::Inst* leader = is_write ? group.back() : &first;
+        leader->host_state.emission = Emission::Leader;
+        leader->host_state.group = static_cast<u32>(ctx.access_groups.size());
+        ctx.access_groups.push_back(std::move(group));
+    }
+}
+
+}  // namespace
+
 EmittedBlockInfo EmitArm64(oaknut::CodeGenerator& code, IR::Block& block, const EmitConfig& conf, FastmemManager& fastmem_manager) {
     if (conf.very_verbose_debugging_output) {
         std::puts(IR::DumpBlock(block).c_str());
@@ -198,9 +455,13 @@ EmittedBlockInfo EmitArm64(oaknut::CodeGenerator& code, IR::Block& block, const 
 
     EmittedBlockInfo ebi;
 
+    PlanFprUses(block, conf);
+
     FpsrManager fpsr_manager{code, conf.state_fpsr_offset, conf.descriptor_to_fpcr(block.Location())};
     RegAlloc reg_alloc{code, fpsr_manager, GPR_ORDER, FPR_ORDER};
-    EmitContext ctx{block, reg_alloc, conf, ebi, fpsr_manager, fastmem_manager, {}};
+    EmitContext ctx{block, reg_alloc, conf, ebi, fpsr_manager, fastmem_manager, {}, {}};
+
+    PlanAccessGroups(ctx);
 
     ebi.entry_point = code.xptr<CodePtr>();
 
@@ -219,6 +480,18 @@ EmittedBlockInfo EmitArm64(oaknut::CodeGenerator& code, IR::Block& block, const 
 
     for (auto iter = block.begin(); iter != block.end(); ++iter) {
         IR::Inst* inst = &*iter;
+
+        switch (inst->host_state.emission) {
+        case IR::Inst::HostState::Emission::Done:
+        case IR::Inst::HostState::Emission::Unneeded:
+            reg_alloc.GetArgumentInfo(inst);  // these are its uses nevertheless
+            reg_alloc.UpdateAllUses();
+            continue;
+        case IR::Inst::HostState::Emission::Later:
+            continue;
+        default:
+            break;
+        }
 
         switch (inst->GetOpcode()) {
 #define OPCODE(name, type, ...)                    \
@@ -252,7 +525,7 @@ EmittedBlockInfo EmitArm64(oaknut::CodeGenerator& code, IR::Block& block, const 
         }
     }
 
-    fpsr_manager.Spill();
+    fpsr_manager.EndBlock();
 
     reg_alloc.AssertNoMoreUses();
 
@@ -267,6 +540,16 @@ EmittedBlockInfo EmitArm64(oaknut::CodeGenerator& code, IR::Block& block, const 
 
     ebi.size = code.xptr<CodePtr>() - ebi.entry_point;
     return ebi;
+}
+
+void EmitLoadStateFlags(oaknut::CodeGenerator& code, EmitContext& ctx) {
+    if (ctx.reg_alloc.HasStateFlags()) {
+        return;
+    }
+    ctx.reg_alloc.SpillFlags();
+    code.LDR(Wscratch0, Xstate, ctx.conf.state_nzcv_offset);
+    code.MSR(oaknut::SystemReg::NZCV, Xscratch0);
+    ctx.reg_alloc.SetHasStateFlags(true);
 }
 
 void EmitRelocation(oaknut::CodeGenerator& code, EmitContext& ctx, LinkTarget link_target) {

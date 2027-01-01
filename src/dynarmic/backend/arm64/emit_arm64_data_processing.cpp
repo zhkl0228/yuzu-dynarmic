@@ -199,38 +199,35 @@ void EmitIR<IR::Opcode::TestBit>(oaknut::CodeGenerator& code, EmitContext& ctx, 
     code.UBFX(Xresult, Xoperand, args[1].GetImmediateU8(), 1);
 }
 
+template<size_t size>
+static void EmitConditionalSelect(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    const auto cond = static_cast<oaknut::Cond>(args[0].GetImmediateCond());
+    if (inst->host_state.wants_fpr) {
+        auto Vresult = ctx.reg_alloc.WriteVec<size>(inst);
+        auto Vthen = ctx.reg_alloc.ReadVec<size>(args[1]);
+        auto Velse = ctx.reg_alloc.ReadVec<size>(args[2]);
+        RegAlloc::Realize(Vresult, Vthen, Velse);
+        EmitLoadStateFlags(code, ctx);
+        code.FCSEL(Vresult, Vthen, Velse, cond);
+    } else {
+        auto Rresult = ctx.reg_alloc.WriteReg<size>(inst);
+        auto Rthen = ctx.reg_alloc.ReadReg<size>(args[1]);
+        auto Relse = ctx.reg_alloc.ReadReg<size>(args[2]);
+        RegAlloc::Realize(Rresult, Rthen, Relse);
+        EmitLoadStateFlags(code, ctx);
+        code.CSEL(Rresult, Rthen, Relse, cond);
+    }
+}
+
 template<>
 void EmitIR<IR::Opcode::ConditionalSelect32>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
-    const IR::Cond cond = args[0].GetImmediateCond();
-    auto Wresult = ctx.reg_alloc.WriteW(inst);
-    auto Wthen = ctx.reg_alloc.ReadW(args[1]);
-    auto Welse = ctx.reg_alloc.ReadW(args[2]);
-    RegAlloc::Realize(Wresult, Wthen, Welse);
-    ctx.reg_alloc.SpillFlags();
-
-    // TODO: FSEL for fprs
-
-    code.LDR(Wscratch0, Xstate, ctx.conf.state_nzcv_offset);
-    code.MSR(oaknut::SystemReg::NZCV, Xscratch0);
-    code.CSEL(Wresult, Wthen, Welse, static_cast<oaknut::Cond>(cond));
+    EmitConditionalSelect<32>(code, ctx, inst);
 }
 
 template<>
 void EmitIR<IR::Opcode::ConditionalSelect64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
-    const IR::Cond cond = args[0].GetImmediateCond();
-    auto Xresult = ctx.reg_alloc.WriteX(inst);
-    auto Xthen = ctx.reg_alloc.ReadX(args[1]);
-    auto Xelse = ctx.reg_alloc.ReadX(args[2]);
-    RegAlloc::Realize(Xresult, Xthen, Xelse);
-    ctx.reg_alloc.SpillFlags();
-
-    // TODO: FSEL for fprs
-
-    code.LDR(Wscratch0, Xstate, ctx.conf.state_nzcv_offset);
-    code.MSR(oaknut::SystemReg::NZCV, Xscratch0);
-    code.CSEL(Xresult, Xthen, Xelse, static_cast<oaknut::Cond>(cond));
+    EmitConditionalSelect<64>(code, ctx, inst);
 }
 
 template<>
@@ -866,6 +863,11 @@ void EmitIR<IR::Opcode::RotateRightMasked64>(oaknut::CodeGenerator& code, EmitCo
         [&](auto& Xresult, auto& Xoperand, auto& Xshift) { code.ROR(Xresult, Xoperand, Xshift); });
 }
 
+template<size_t bitsize>
+static u64 NegatedImm(u64 imm) {
+    return bitsize == 32 ? static_cast<u32>(-imm) : -imm;
+}
+
 template<size_t bitsize, typename EmitFn>
 static void MaybeAddSubImm(oaknut::CodeGenerator& code, u64 imm, EmitFn emit_fn) {
     static_assert(bitsize == 32 || bitsize == 64);
@@ -967,10 +969,11 @@ static void EmitAddSub(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* 
             RegAlloc::Realize(Rresult, Ra);
 
             if (args[2].IsImmediate()) {
-                if (args[2].GetImmediateU1()) {
-                    MaybeAddSubImm<bitsize>(code, sub ? imm : ~imm, [&](const auto b) { code.SUB(Rresult, *Ra, b); });
+                const u64 addend = (sub ? ~imm : imm) + (args[2].GetImmediateU1() ? 1 : 0);
+                if (oaknut::AddSubImm::is_valid(NegatedImm<bitsize>(addend))) {
+                    code.SUB(Rresult, *Ra, NegatedImm<bitsize>(addend));
                 } else {
-                    MaybeAddSubImm<bitsize>(code, sub ? ~imm : imm, [&](const auto b) { code.ADD(Rresult, *Ra, b); });
+                    MaybeAddSubImm<bitsize>(code, addend, [&](const auto b) { code.ADD(Rresult, *Ra, b); });
                 }
             } else {
                 ctx.reg_alloc.ReadWriteFlags(args[2], nullptr);
@@ -1356,6 +1359,12 @@ void EmitIR<IR::Opcode::ZeroExtendWordToLong>(oaknut::CodeGenerator&, EmitContex
 template<>
 void EmitIR<IR::Opcode::ZeroExtendLongToQuad>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    if (args[0].IsInFpr()) {
+        // It has zeros above already
+        ctx.reg_alloc.DefineAsExisting(inst, args[0]);
+        return;
+    }
+
     auto Xvalue = ctx.reg_alloc.ReadX(args[0]);
     auto Qresult = ctx.reg_alloc.WriteQ(inst);
     RegAlloc::Realize(Xvalue, Qresult);

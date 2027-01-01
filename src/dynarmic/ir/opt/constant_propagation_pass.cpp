@@ -390,6 +390,23 @@ void FoldZeroExtendXToWord(IR::Inst& inst) {
     inst.ReplaceUsesWith(IR::Value{static_cast<u32>(value)});
 }
 
+/// The lowest element of a zero extended scalar is that scalar
+void FoldVectorGetElement(IR::Inst& inst) {
+    const IR::Value vector = inst.GetArg(0);
+    if (inst.GetArg(1).GetU8() != 0 || vector.GetInstRecursive()->GetOpcode() != Op::ZeroExtendLongToQuad) {
+        return;
+    }
+
+    const IR::Value scalar = vector.GetInstRecursive()->GetArg(0);
+    if (inst.GetOpcode() == Op::VectorGetElement64) {
+        inst.ReplaceUsesWith(scalar);
+    } else if (scalar.IsImmediate()) {
+        inst.ReplaceUsesWith(IR::Value{static_cast<u32>(scalar.GetU64())});
+    } else if (scalar.GetInstRecursive()->GetOpcode() == Op::ZeroExtendWordToLong) {
+        inst.ReplaceUsesWith(scalar.GetInstRecursive()->GetArg(0));
+    }
+}
+
 void FoldZeroExtendXToLong(IR::Inst& inst) {
     if (!inst.AreAllArgsImmediates()) {
         return;
@@ -573,6 +590,10 @@ void ConstantPropagation(IR::Block& block) {
         case Op::ZeroExtendHalfToLong:
         case Op::ZeroExtendWordToLong:
             FoldZeroExtendXToLong(inst);
+            break;
+        case Op::VectorGetElement32:
+        case Op::VectorGetElement64:
+            FoldVectorGetElement(inst);
             break;
         case Op::ByteReverseWord:
         case Op::ByteReverseHalf:

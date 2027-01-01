@@ -13,6 +13,7 @@ if ("A32" IN_LIST DYNARMIC_FRONTENDS)
     target_sources(dynarmic_tests PRIVATE
         A32/test_arm_disassembler.cpp
         A32/test_arm_instructions.cpp
+        A32/test_blocks_and_steps.cpp
         A32/test_coprocessor.cpp
         A32/test_exclusive_page_table.cpp
         A32/test_fast_dispatch.cpp
@@ -31,6 +32,7 @@ if ("A64" IN_LIST DYNARMIC_FRONTENDS)
     target_sources(dynarmic_tests PRIVATE
         A64/a64.cpp
         A64/bit_fields.cpp
+        A64/blocks_and_steps.cpp
         A64/exclusive_page_table.cpp
         A64/fast_dispatch.cpp
         A64/fibonacci.cpp
@@ -40,6 +42,7 @@ if ("A64" IN_LIST DYNARMIC_FRONTENDS)
         A64/ignore_top_byte.cpp
         A64/misaligned_page_table.cpp
         A64/nested_runs.cpp
+        A64/stack_range.cpp
         A64/test_invalidation.cpp
         A64/test_svc.cpp
         A64/three_same_extra.cpp

@@ -86,6 +86,10 @@ protected:
     /// Goes on with the block at the location in X0, which is the one of the state. Needs the two returns of the prelude.
     void* EmitFastDispatch(bool enable_cycle_counting);
 
+    /// Fills the registers of the range of the stack for the address of the guest in Xscratch0.
+    /// Changes nothing else but Xscratch1, Xscratch2 and NZCV.
+    void* EmitFindStackRange(const EmitConfig& conf);
+
     void Link(const EmittedBlockInfo& block_info);
     void LinkBlock(CodePtr entry_point, const BlockRelocation& relocation, CodePtr target_ptr);
     /// Adds the code that it changes to written_code
@@ -142,6 +146,7 @@ protected:
         RunCodeFuncType step_code;
         void* return_to_dispatcher;
         void* fast_dispatch;
+        void* find_stack_range;
         void* return_from_run_code;
 
         void* read_memory_8;

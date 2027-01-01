@@ -97,10 +97,9 @@ static void EmitToFixed16(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Ins
     ctx.reg_alloc.DefineAsRegister(inst, X0);
 }
 
-template<size_t bitsize_from, size_t bitsize_to, bool is_signed>
-static void EmitToFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+template<size_t bitsize_from, size_t bitsize_to, bool is_signed, typename RegisterT>
+static void EmitToFixedTo(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, RAReg<RegisterT> Rto) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
-    auto Rto = ctx.reg_alloc.WriteReg<std::max<size_t>(bitsize_to, 32)>(inst);
     auto Vfrom = ctx.reg_alloc.ReadVec<bitsize_from>(args[0]);
     const size_t fbits = args[1].GetImmediateU8();
     const auto rounding_mode = static_cast<FP::RoundingMode>(args[2].GetImmediateU8());
@@ -175,11 +174,20 @@ static void EmitToFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst*
     }
 }
 
-template<size_t bitsize_from, size_t bitsize_to, typename EmitFn>
-static void EmitFromFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, EmitFn emit) {
-    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+template<size_t bitsize_from, size_t bitsize_to, bool is_signed>
+static void EmitToFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    if constexpr (bitsize_from == bitsize_to) {
+        if (inst->host_state.wants_fpr) {
+            EmitToFixedTo<bitsize_from, bitsize_to, is_signed>(code, ctx, inst, ctx.reg_alloc.WriteVec<bitsize_to>(inst));
+            return;
+        }
+    }
+    EmitToFixedTo<bitsize_from, bitsize_to, is_signed>(code, ctx, inst, ctx.reg_alloc.WriteReg<bitsize_to>(inst));
+}
+
+template<size_t bitsize_to, typename RegisterT, typename EmitFn>
+static void EmitFromFixedFrom(EmitContext& ctx, IR::Inst* inst, RegAlloc::ArgumentInfo& args, RAReg<RegisterT> Rfrom, EmitFn emit) {
     auto Vto = ctx.reg_alloc.WriteVec<bitsize_to>(inst);
-    auto Rfrom = ctx.reg_alloc.ReadReg<std::max<size_t>(bitsize_from, 32)>(args[0]);
     const size_t fbits = args[1].GetImmediateU8();
     const auto rounding_mode = static_cast<FP::RoundingMode>(args[2].GetImmediateU8());
     RegAlloc::Realize(Vto, Rfrom);
@@ -189,6 +197,18 @@ static void EmitFromFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Ins
     ctx.fpsr.Load(fpcr);
 
     emit(Vto, Rfrom, fbits);
+}
+
+template<size_t bitsize_from, size_t bitsize_to, typename EmitFn>
+static void EmitFromFixed(oaknut::CodeGenerator&, EmitContext& ctx, IR::Inst* inst, EmitFn emit) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    if constexpr (bitsize_from == bitsize_to) {
+        if (args[0].IsInFpr()) {
+            EmitFromFixedFrom<bitsize_to>(ctx, inst, args, ctx.reg_alloc.ReadVec<bitsize_from>(args[0]), emit);
+            return;
+        }
+    }
+    EmitFromFixedFrom<bitsize_to>(ctx, inst, args, ctx.reg_alloc.ReadReg<std::max<size_t>(bitsize_from, 32)>(args[0]), emit);
 }
 
 template<>

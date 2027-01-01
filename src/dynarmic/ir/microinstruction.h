@@ -159,6 +159,21 @@ public:
 
         int location = undefined;
         const Inst* next = nullptr;  // another one whose value is at the same location
+
+        // What the uses of a scalar make of it, so that it is not moved between the register files
+        u32 fpr_uses = 0;             // the uses that read it from a vector register when it is in one
+        bool wants_fpr = false;       // one of them would have to move it there
+        bool wants_clean_fpr = false;  // one of them needs zeros above it
+
+        enum class Emission : u8 {
+            Normal,
+            Leader,    // emits all accesses of its group
+            Done,      // the leader of the group has emitted it
+            Later,     // the leader of the group is going to emit it
+            Unneeded,  // the address of an access of a group, which nothing else uses
+        };
+        Emission emission = Emission::Normal;
+        u32 group = 0;
     };
     mutable HostState host_state;
 

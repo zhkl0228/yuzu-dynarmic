@@ -191,7 +191,7 @@ void* AddressSpace::EmitFastDispatch(bool enable_cycle_counting) {
     oaknut::Label miss;
 
     void* target = code.xptr<void*>();
-    code.LDAR(Wscratch0, Xhalt);
+    code.LDR(Wscratch0, Xhalt);
     code.CBNZ(Wscratch0, miss);
     if (enable_cycle_counting) {
         code.CMP(Xticks, 0);
@@ -212,6 +212,99 @@ void* AddressSpace::EmitFastDispatch(bool enable_cycle_counting) {
     return target;
 }
 
+void* AddressSpace::EmitFindStackRange(const EmitConfig& conf) {
+    using namespace oaknut::util;
+
+    constexpr size_t page_bits = 12;
+    constexpr u64 page_size = u64(1) << page_bits;
+    constexpr int max_pages = 8;  // in each direction
+    const u64 page_index_mask = (u64(1) << (conf.page_table_address_space_bits - page_bits)) - 1;
+
+    oaknut::Label none, done;
+
+    void* target = code.xptr<void*>();
+    code.STP(X0, X1, SP, PRE_INDEXED, -48);
+    code.STP(X2, X3, SP, 16);
+    code.STP(X4, X5, SP, 32);
+
+    // X0 = the entry of a page, when it is the same one for reads and writes. Xscratch1 = the index of the page
+    const auto load_entry = [&](oaknut::Label& not_found) {
+        code.LDR(X0, Xpagetable, Xscratch1, LSL, 3);
+        if (conf.separate_page_table_for_writes) {
+            code.LDR(X1, Xwritepagetable, Xscratch1, LSL, 3);
+            code.CMP(X0, X1);
+            code.B(NE, not_found);
+        }
+        if (conf.page_table_pointer_mask_bits != 0) {
+            code.AND(X0, X0, ~u64(0) << conf.page_table_pointer_mask_bits);
+        }
+        code.CBZ(X0, not_found);
+    };
+
+    if (conf.ignore_top_byte) {
+        code.UBFX(X2, Xscratch0, page_bits, 56 - page_bits);
+    } else {
+        code.LSR(X2, Xscratch0, page_bits);
+    }
+    if (conf.silently_mirror_page_table) {
+        code.AND(X2, X2, page_index_mask);
+    } else {
+        code.TST(X2, ~page_index_mask);
+        code.B(NE, none);
+    }
+
+    code.MOV(Xscratch1, X2);
+    load_entry(none);
+    code.MOV(Xstackhost, X0);
+    code.AND(Xstackstart, Xscratch0, ~(page_size - 1));
+    code.MOV(Xstacklimit, page_size);
+
+    oaknut::Label down, down_end, up, up_end;
+
+    code.MOV(W4, max_pages);
+    code.l(down);
+    code.CBZ(Xscratch1, down_end);
+    code.SUB(Xscratch1, Xscratch1, 1);
+    load_entry(down_end);
+    code.SUB(X3, Xstackhost, page_size);
+    code.CMP(X0, X3);
+    code.B(NE, down_end);
+    code.MOV(Xstackhost, X3);
+    code.SUB(Xstackstart, Xstackstart, page_size);
+    code.ADD(Xstacklimit, Xstacklimit, page_size);
+    code.SUB(W4, W4, 1);
+    code.CBNZ(W4, down);
+    code.l(down_end);
+
+    code.MOV(Xscratch1, X2);
+    code.MOV(W4, max_pages);
+    code.l(up);
+    code.ADD(Xscratch1, Xscratch1, 1);
+    code.TST(Xscratch1, ~page_index_mask);
+    code.B(NE, up_end);
+    load_entry(up_end);
+    code.ADD(X3, Xstackhost, Xstacklimit);
+    code.CMP(X0, X3);
+    code.B(NE, up_end);
+    code.ADD(Xstacklimit, Xstacklimit, page_size);
+    code.SUB(W4, W4, 1);
+    code.CBNZ(W4, up);
+    code.l(up_end);
+
+    // Any access that starts below the limit ends within the range
+    code.SUB(Xstacklimit, Xstacklimit, max_stack_access_size - 1);
+    code.B(done);
+
+    code.l(none);
+    EmitForgetStackRange(code);
+    code.l(done);
+    code.LDP(X4, X5, SP, 32);
+    code.LDP(X2, X3, SP, 16);
+    code.LDP(X0, X1, SP, POST_INDEXED, 48);
+    code.RET();
+    return target;
+}
+
 void AddressSpace::Link(const EmittedBlockInfo& block_info) {
     using namespace oaknut;
     using namespace oaknut::util;
@@ -226,6 +319,9 @@ void AddressSpace::Link(const EmittedBlockInfo& block_info) {
             break;
         case LinkTarget::FastDispatch:
             c.B(prelude_info.fast_dispatch);
+            break;
+        case LinkTarget::FindStackRange:
+            c.BL(prelude_info.find_stack_range);
             break;
         case LinkTarget::ReturnFromRunCode:
             c.B(prelude_info.return_from_run_code);

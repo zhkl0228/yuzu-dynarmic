@@ -279,10 +279,18 @@ public:
     void PrepareForCall(std::optional<Argument::copyable_reference> arg0 = {}, std::optional<Argument::copyable_reference> arg1 = {}, std::optional<Argument::copyable_reference> arg2 = {}, std::optional<Argument::copyable_reference> arg3 = {});
 
     void DefineAsExisting(IR::Inst* inst, Argument& arg);
+    /// For the result of a function of the host
     void DefineAsRegister(IR::Inst* inst, oaknut::Reg reg);
 
     void ReadWriteFlags(Argument& read, IR::Inst* write);
+    /// Has to precede everything that changes the flags of the host
     void SpillFlags();
+
+    bool IsInFlags(const Argument& arg) const;
+    /// Whether the flags of the host are those of the state, where they do not have to be loaded from
+    bool HasStateFlags() const { return has_state_flags; }
+    /// The flags of the state have been changed or loaded
+    void SetHasStateFlags(bool value) { has_state_flags = value; }
     void SpillAll();
 
     template<typename... Ts>
@@ -314,6 +322,7 @@ private:
     int AllocateRegister(const std::array<HostLocInfo, 32>& regs, std::initializer_list<int> order) const;
     void SpillGpr(int index);
     void SpillFpr(int index);
+    void LoadSpill(const HostLocInfo& info, oaknut::QReg reg, int index);
     int FindFreeSpill() const;
 
     void LoadCopyInto(const IR::Value& value, oaknut::XReg reg);
@@ -334,6 +343,7 @@ private:
     std::array<HostLocInfo, 32> gprs;
     std::array<HostLocInfo, 32> fprs;
     HostLocInfo flags;
+    bool has_state_flags = false;
     std::array<HostLocInfo, SpillCount> spills;
 
     // One of these is made for each block: seeding it from std::random_device opened and read /dev/urandom each time
