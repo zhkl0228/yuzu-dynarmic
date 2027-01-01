@@ -9,8 +9,8 @@
 
 namespace Dynarmic::Common {
 
-Pool::Pool(size_t object_size, size_t initial_pool_size)
-        : object_size(object_size), slab_size(initial_pool_size) {
+Pool::Pool(size_t object_size, size_t initial_slab_size)
+        : object_size(object_size), slab_size(initial_slab_size) {
     AllocateNewSlab();
 }
 
@@ -25,6 +25,7 @@ Pool::~Pool() {
 void* Pool::Alloc() {
     if (remaining == 0) {
         slabs.push_back(current_slab);
+        slab_size *= 2;
         AllocateNewSlab();
     }
 

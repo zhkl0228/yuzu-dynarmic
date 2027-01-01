@@ -31,23 +31,25 @@ void A64GetSetElimination(IR::Block& block, A64GetSetEliminationOptions opt) {
     struct RegisterInfo {
         IR::Value register_value;
         TrackingType tracking_type;
-        bool set_instruction_present = false;
+        size_t set_epoch = 0;  // the one of last_set_instruction, when there is one
         Iterator last_set_instruction;
     };
+    // A set is unneeded when another one follows in the same epoch
+    size_t epoch = 1;
     std::array<RegisterInfo, 31> reg_info;
     std::array<RegisterInfo, 32> vec_info;
     RegisterInfo sp_info;
     RegisterInfo nzcv_info;
 
-    const auto do_set = [&block](RegisterInfo& info, IR::Value value, Iterator set_inst, TrackingType tracking_type) {
-        if (info.set_instruction_present) {
+    const auto do_set = [&block, &epoch](RegisterInfo& info, IR::Value value, Iterator set_inst, TrackingType tracking_type) {
+        if (info.set_epoch == epoch) {
             info.last_set_instruction->Invalidate();
             block.Instructions().erase(info.last_set_instruction);
         }
 
         info.register_value = value;
         info.tracking_type = tracking_type;
-        info.set_instruction_present = true;
+        info.set_epoch = epoch;
         info.last_set_instruction = set_inst;
     };
 
@@ -146,14 +148,7 @@ void A64GetSetElimination(IR::Block& block, A64GetSetEliminationOptions opt) {
         default: {
             if (opt.keep_sets_before_memory_access && inst->IsMemoryReadOrWrite()) {
                 // The writes so far stay, though the values they wrote still serve the reads after
-                for (auto& info : reg_info) {
-                    info.set_instruction_present = false;
-                }
-                for (auto& info : vec_info) {
-                    info.set_instruction_present = false;
-                }
-                sp_info.set_instruction_present = false;
-                nzcv_info.set_instruction_present = false;
+                epoch++;
             }
             if (inst->ReadsFromCPSR() || inst->WritesToCPSR()) {
                 nzcv_info = {};

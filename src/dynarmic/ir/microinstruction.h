@@ -125,12 +125,7 @@ public:
     /// Get the microop this microinstruction represents.
     Opcode GetOpcode() const { return op; }
     /// Get the type this instruction returns.
-    Type GetType() const {
-        if (op == Opcode::Identity) {
-            return args[0].GetType();
-        }
-        return GetTypeOf(op);
-    }
+    Type GetType() const;
     /// Get the number of arguments this instruction has.
     size_t NumArgs() const { return GetNumArgsOf(op); }
 
@@ -141,6 +136,8 @@ public:
         return args[index];
     }
     void SetArg(size_t index, Value value);
+    /// The same for an argument that has no value yet
+    void InitArg(size_t index, Value value);
 
     void Invalidate();
     void ClearArgs();
@@ -178,6 +175,8 @@ public:
     mutable HostState host_state;
 
 private:
+    bool ComputeMayHaveSideEffects() const;
+
     void Use(const Value& value);
     void UndoUse(const Value& value);
 
@@ -194,21 +193,26 @@ inline bool Value::IsIdentity() const {
     return type == Type::Opaque && inner.inst->GetOpcode() == Opcode::Identity;
 }
 
-inline bool Value::IsImmediate() const {
-    if (IsIdentity()) {
-        return inner.inst->GetArg(0).IsImmediate();
+// A loop can be inlined, which a recursion is not, and most of the time of a translation is spent with these questions
+inline Value Value::BehindIdentities() const {
+    Value value = *this;
+    while (value.IsIdentity()) {
+        value = value.inner.inst->GetArg(0);
     }
-    return type != Type::Opaque;
+    return value;
+}
+
+inline bool Value::IsImmediate() const {
+    return BehindIdentities().type != Type::Opaque;
 }
 
 inline Type Value::GetType() const {
-    if (IsIdentity()) {
-        return inner.inst->GetArg(0).GetType();
-    }
-    if (type == Type::Opaque) {
-        return inner.inst->GetType();
-    }
-    return type;
+    const Value value = BehindIdentities();
+    return value.type == Type::Opaque ? GetTypeOf(value.inner.inst->GetOpcode()) : value.type;
+}
+
+inline Type Inst::GetType() const {
+    return op == Opcode::Identity ? args[0].GetType() : GetTypeOf(op);
 }
 
 }  // namespace Dynarmic::IR

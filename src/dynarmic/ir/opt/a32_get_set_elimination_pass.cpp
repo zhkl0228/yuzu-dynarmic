@@ -191,9 +191,13 @@ void FlagsPass(IR::Block& block, bool keep_sets_before_memory_access) {
 void RegisterPass(IR::Block& block, bool keep_sets_before_memory_access) {
     using Iterator = IR::Block::iterator;
 
+    // A set is unneeded when another one follows in the same epoch
+    size_t epoch = 1;
+
     struct RegInfo {
         IR::Value register_value;
-        std::optional<Iterator> last_set_instruction;
+        size_t set_epoch = 0;  // the one of last_set_instruction, when there is one
+        Iterator last_set_instruction;
     };
     std::array<RegInfo, 15> reg_info;
 
@@ -205,12 +209,13 @@ void RegisterPass(IR::Block& block, bool keep_sets_before_memory_access) {
         get_inst->ReplaceUsesWith(info.register_value);
     };
 
-    const auto do_set = [](RegInfo& info, IR::Value value, Iterator set_inst) {
-        if (info.last_set_instruction) {
-            (*info.last_set_instruction)->Invalidate();
+    const auto do_set = [&epoch](RegInfo& info, IR::Value value, Iterator set_inst) {
+        if (info.set_epoch == epoch) {
+            info.last_set_instruction->Invalidate();
         }
         info = {
             .register_value = value,
+            .set_epoch = epoch,
             .last_set_instruction = set_inst,
         };
     };
@@ -225,7 +230,8 @@ void RegisterPass(IR::Block& block, bool keep_sets_before_memory_access) {
     struct ExtRegInfo {
         ExtValueType value_type = {};
         IR::Value register_value;
-        std::optional<Iterator> last_set_instruction;
+        size_t set_epoch = 0;
+        Iterator last_set_instruction;
     };
     std::array<ExtRegInfo, 64> ext_reg_info;
 
@@ -235,7 +241,6 @@ void RegisterPass(IR::Block& block, bool keep_sets_before_memory_access) {
                 info.get() = {
                     .value_type = type,
                     .register_value = IR::Value(&*get_inst),
-                    .last_set_instruction = std::nullopt,
                 };
             }
             return;
@@ -243,16 +248,17 @@ void RegisterPass(IR::Block& block, bool keep_sets_before_memory_access) {
         get_inst->ReplaceUsesWith(std::data(infos)[0].get().register_value);
     };
 
-    const auto do_ext_set = [](ExtValueType type, std::initializer_list<std::reference_wrapper<ExtRegInfo>> infos, IR::Value value, Iterator set_inst) {
+    const auto do_ext_set = [&epoch](ExtValueType type, std::initializer_list<std::reference_wrapper<ExtRegInfo>> infos, IR::Value value, Iterator set_inst) {
         if (std::all_of(infos.begin(), infos.end(), [type](const auto& info) { return info.get().value_type == type; })) {
-            if (std::data(infos)[0].get().last_set_instruction) {
-                (*std::data(infos)[0].get().last_set_instruction)->Invalidate();
+            if (std::data(infos)[0].get().set_epoch == epoch) {
+                std::data(infos)[0].get().last_set_instruction->Invalidate();
             }
         }
         for (auto& info : infos) {
             info.get() = {
                 .value_type = type,
                 .register_value = value,
+                .set_epoch = epoch,
                 .last_set_instruction = set_inst,
             };
         }
@@ -367,12 +373,7 @@ void RegisterPass(IR::Block& block, bool keep_sets_before_memory_access) {
         default: {
             if (keep_sets_before_memory_access && inst->IsMemoryReadOrWrite()) {
                 // The writes so far stay, though the values they wrote still serve the reads after
-                for (auto& info : reg_info) {
-                    info.last_set_instruction = std::nullopt;
-                }
-                for (auto& info : ext_reg_info) {
-                    info.last_set_instruction = std::nullopt;
-                }
+                epoch++;
             }
             if (inst->ReadsFromCoreRegister() || inst->WritesToCoreRegister()) {
                 reg_info = {};

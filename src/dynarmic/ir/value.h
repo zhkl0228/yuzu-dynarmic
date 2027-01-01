@@ -56,6 +56,8 @@ public:
     static Value EmptyNZCVImmediateMarker();
 
     bool IsIdentity() const;
+    /// The value that an identity stands for, which is this one when it is none
+    Value BehindIdentities() const;
     bool IsEmpty() const { return type == Type::Void; }
     bool IsImmediate() const;
     Type GetType() const;

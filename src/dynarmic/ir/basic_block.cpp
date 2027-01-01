@@ -22,7 +22,7 @@
 namespace Dynarmic::IR {
 
 Block::Block(const LocationDescriptor& location)
-        : location{location}, end_location{location}, cond{Cond::AL}, instruction_alloc_pool{std::make_unique<Common::Pool>(sizeof(Inst), 256)} {}
+        : location{location}, end_location{location}, cond{Cond::AL}, instruction_alloc_pool{std::make_unique<Common::Pool>(sizeof(Inst), 32)} {}
 
 Block::~Block() = default;
 
@@ -39,7 +39,7 @@ Block::iterator Block::PrependNewInst(iterator insertion_point, Opcode opcode, s
     ASSERT(args.size() == inst->NumArgs());
 
     std::for_each(args.begin(), args.end(), [&inst, index = size_t(0)](const auto& arg) mutable {
-        inst->SetArg(index, arg);
+        inst->InitArg(index, arg);
         index++;
     });
 

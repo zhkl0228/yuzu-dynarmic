@@ -14,9 +14,9 @@ class Pool {
 public:
     /**
      * @param object_size Byte-size of objects to construct
-     * @param initial_pool_size Number of objects to have per slab
+     * @param initial_slab_size Number of objects to have in the first slab. Each further one has twice as many.
      */
-    Pool(size_t object_size, size_t initial_pool_size);
+    Pool(size_t object_size, size_t initial_slab_size);
     ~Pool();
 
     Pool(const Pool&) = delete;

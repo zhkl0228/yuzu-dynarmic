@@ -6,6 +6,7 @@
 #include "dynarmic/ir/microinstruction.h"
 
 #include <algorithm>
+#include <array>
 
 #include <mcl/assert.hpp>
 
@@ -560,7 +561,19 @@ bool Inst::IsSetCheckBitOperation() const {
         || op == Opcode::A64SetCheckBit;
 }
 
+// The dead code elimination asks for it twice for each instruction
 bool Inst::MayHaveSideEffects() const {
+    static const auto side_effects = [] {
+        std::array<bool, OpcodeCount> result;
+        for (size_t i = 0; i < OpcodeCount; i++) {
+            result[i] = Inst{static_cast<Opcode>(i)}.ComputeMayHaveSideEffects();
+        }
+        return result;
+    }();
+    return side_effects[static_cast<size_t>(op)];
+}
+
+bool Inst::ComputeMayHaveSideEffects() const {
     return op == Opcode::PushRSB
         || op == Opcode::CallHostFunction
         || op == Opcode::A64DataCacheOperationRaised
@@ -641,12 +654,16 @@ Inst* Inst::GetAssociatedPseudoOperation(Opcode opcode) {
 }
 
 void Inst::SetArg(size_t index, Value value) {
-    ASSERT_MSG(index < GetNumArgsOf(op), "Inst::SetArg: index {} >= number of arguments of {} ({})", index, op, GetNumArgsOf(op));
-    ASSERT_MSG(AreTypesCompatible(value.GetType(), GetArgTypeOf(op, index)), "Inst::SetArg: type {} of argument {} not compatible with operation {} ({})", value.GetType(), index, op, GetArgTypeOf(op, index));
-
     if (!args[index].IsImmediate()) {
         UndoUse(args[index]);
     }
+    InitArg(index, value);
+}
+
+void Inst::InitArg(size_t index, Value value) {
+    ASSERT_MSG(index < GetNumArgsOf(op), "Inst::SetArg: index {} >= number of arguments of {} ({})", index, op, GetNumArgsOf(op));
+    ASSERT_MSG(AreTypesCompatible(value.GetType(), GetArgTypeOf(op, index)), "Inst::SetArg: type {} of argument {} not compatible with operation {} ({})", value.GetType(), index, op, GetArgTypeOf(op, index));
+
     if (!value.IsImmediate()) {
         Use(value);
     }
