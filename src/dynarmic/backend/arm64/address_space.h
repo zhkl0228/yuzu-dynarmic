@@ -80,14 +80,13 @@ protected:
 
     size_t GetRemainingSize();
     CodePtr Emit(IR::Block ir_block);
-    /// The same as a function of the prelude for an exclusive write, but with the arguments in the scratch registers, or the
-    /// value in Q0, and the result in the first of them. It keeps all others.
-    void* EmitWrappedExclusiveWrite(const void* exclusive_write);
+    /// The wrapped functions of the prelude for up to 64 bits, which need the others for the same accesses
+    void EmitWrappedAccesses(const EmitConfig& conf, oaknut::Label& return_from_run_code);
     /// Goes on with the block at the location in X0, which is the one of the state. Needs the two returns of the prelude.
     void* EmitFastDispatch(bool enable_cycle_counting);
 
-    /// Fills the registers of the range of the stack for the address of the guest in Xscratch0.
-    /// Changes nothing else but Xscratch1, Xscratch2 and NZCV.
+    /// Fills the registers of the range of the stack for the address of the guest in Xscratch0, and compares its offset from the start,
+    /// which goes to Xscratch0, with the limit. Changes nothing else but Xscratch1, Xscratch2 and NZCV.
     void* EmitFindStackRange(const EmitConfig& conf);
 
     void Link(const EmittedBlockInfo& block_info);

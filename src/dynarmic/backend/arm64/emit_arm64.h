@@ -166,9 +166,14 @@ struct EmitConfig {
     void (*emit_condition_failed_terminal)(oaknut::CodeGenerator& code, EmitContext& ctx);
     void (*emit_terminal)(oaknut::CodeGenerator& code, EmitContext& ctx);
     void (*emit_check_memory_abort)(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, oaknut::Label& end);
-    void (*emit_store_access_pc)(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
+    /// Has the location of the instruction that accesses memory in the state, for the memory callbacks. Clobbers Xscratch0.
+    void (*emit_store_access_location)(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
+    /// Goes on with the block after that. Clobbers Xscratch0.
+    void (*emit_restore_location)(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
 
     // State offsets
+    size_t state_pc_offset;
+    size_t state_pc_size;
     size_t state_nzcv_offset;
     size_t state_fpsr_offset;
     size_t state_exclusive_state_offset;
@@ -196,7 +201,9 @@ void EmitA32ConditionFailedTerminal(oaknut::CodeGenerator& code, EmitContext& ct
 void EmitA64ConditionFailedTerminal(oaknut::CodeGenerator& code, EmitContext& ctx);
 void EmitA32CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, oaknut::Label& end);
 void EmitA64CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, oaknut::Label& end);
-void EmitA32StoreAccessPC(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
-void EmitA64StoreAccessPC(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
+void EmitA32StoreAccessLocation(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
+void EmitA64StoreAccessLocation(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
+void EmitA32RestoreLocation(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
+void EmitA64RestoreLocation(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
 
 }  // namespace Dynarmic::Backend::Arm64

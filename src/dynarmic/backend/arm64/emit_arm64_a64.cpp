@@ -185,9 +185,8 @@ void EmitA64CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::
     EmitRelocation(code, ctx, LinkTarget::ReturnFromRunCode);
 }
 
-// Has the PC at the instruction that accesses memory, for the memory callback about to be called: uses Xscratch0
-void EmitA64StoreAccessPC(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    if (!ctx.conf.precise_memory_callbacks) {
+void EmitA64StoreAccessLocation(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    if (!ctx.conf.check_halt_on_memory_access && !ctx.conf.precise_memory_callbacks) {
         return;
     }
 
@@ -195,6 +194,10 @@ void EmitA64StoreAccessPC(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Ins
 
     code.MOV(Xscratch0, current_location.PC());
     code.STR(Xscratch0, Xstate, offsetof(A64JitState, pc));
+}
+
+// The code of a block needs no PC in the state
+void EmitA64RestoreLocation(oaknut::CodeGenerator&, EmitContext&, IR::Inst*) {
 }
 
 template<>

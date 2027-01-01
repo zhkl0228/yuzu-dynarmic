@@ -197,16 +197,25 @@ void EmitA32CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::
     EmitRelocation(code, ctx, LinkTarget::ReturnFromRunCode);
 }
 
-// Has the PC at the instruction that accesses memory, for the memory callback about to be called: uses Xscratch0
-void EmitA32StoreAccessPC(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    if (!ctx.conf.precise_memory_callbacks) {
+void EmitA32StoreAccessLocation(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    if (!ctx.conf.check_halt_on_memory_access && !ctx.conf.precise_memory_callbacks) {
         return;
     }
 
     const A32::LocationDescriptor current_location{IR::LocationDescriptor{inst->GetArg(0).GetU64()}};
 
+    EmitSetUpperLocationDescriptor(code, ctx, current_location, ctx.block.Location());
     code.MOV(Wscratch0, current_location.PC());
     code.STR(Wscratch0, Xstate, offsetof(A32JitState, regs) + sizeof(u32) * 15);
+}
+
+// The code of a block needs no PC in the state, but its end changes the rest only where the next block has another one
+void EmitA32RestoreLocation(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    if (!ctx.conf.check_halt_on_memory_access && !ctx.conf.precise_memory_callbacks) {
+        return;
+    }
+
+    EmitSetUpperLocationDescriptor(code, ctx, ctx.block.Location(), IR::LocationDescriptor{inst->GetArg(0).GetU64()});
 }
 
 template<>

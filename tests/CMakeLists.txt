@@ -19,6 +19,7 @@ if ("A32" IN_LIST DYNARMIC_FRONTENDS)
         A32/test_exclusive_page_table.cpp
         A32/test_fast_dispatch.cpp
         A32/test_fp_status.cpp
+        A32/test_memory_callbacks.cpp
         A32/test_nested_runs.cpp
         A32/test_svc.cpp
         A32/test_thumb_instructions.cpp
@@ -41,6 +42,7 @@ if ("A64" IN_LIST DYNARMIC_FRONTENDS)
         A64/fp_min_max.cpp
         A64/fp_status.cpp
         A64/ignore_top_byte.cpp
+        A64/memory_callbacks.cpp
         A64/misaligned_page_table.cpp
         A64/nested_runs.cpp
         A64/stack_range.cpp

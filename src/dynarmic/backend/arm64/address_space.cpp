@@ -17,6 +17,7 @@
 #include "dynarmic/backend/arm64/abi.h"
 #include "dynarmic/backend/arm64/devirtualize.h"
 #include "dynarmic/backend/arm64/emit_arm64.h"
+#include "dynarmic/backend/arm64/emit_arm64_memory.h"
 #include "dynarmic/backend/arm64/stack_layout.h"
 #include "dynarmic/common/cast_util.h"
 #include "dynarmic/common/fp/fpcr.h"
@@ -182,18 +183,19 @@ CodePtr AddressSpace::Emit(IR::Block block) {
     return block_info.entry_point;
 }
 
-void* AddressSpace::EmitWrappedExclusiveWrite(const void* exclusive_write) {
-    using namespace oaknut::util;
-
-    void* target = code.xptr<void*>();
-    ABI_PushRegisters(code, ABI_CALLER_SAVE, 0);
-    code.MOV(X1, Xscratch0);
-    code.MOV(X2, Xscratch1);
-    code.BL(exclusive_write);
-    code.MOV(Xscratch0, X0);
-    ABI_PopRegisters(code, ABI_CALLER_SAVE, 0);
-    code.RET();
-    return target;
+void AddressSpace::EmitWrappedAccesses(const EmitConfig& conf, oaknut::Label& return_from_run_code) {
+    prelude_info.wrapped_read_memory_8 = EmitWrappedReadMemory<8>(code, conf, prelude_info.read_memory_8, return_from_run_code);
+    prelude_info.wrapped_read_memory_16 = EmitWrappedReadMemory<16>(code, conf, prelude_info.read_memory_16, return_from_run_code);
+    prelude_info.wrapped_read_memory_32 = EmitWrappedReadMemory<32>(code, conf, prelude_info.read_memory_32, return_from_run_code);
+    prelude_info.wrapped_read_memory_64 = EmitWrappedReadMemory<64>(code, conf, prelude_info.read_memory_64, return_from_run_code);
+    prelude_info.wrapped_write_memory_8 = EmitWrappedWriteMemory<8>(code, conf, prelude_info.write_memory_8, return_from_run_code);
+    prelude_info.wrapped_write_memory_16 = EmitWrappedWriteMemory<16>(code, conf, prelude_info.write_memory_16, return_from_run_code);
+    prelude_info.wrapped_write_memory_32 = EmitWrappedWriteMemory<32>(code, conf, prelude_info.write_memory_32, return_from_run_code);
+    prelude_info.wrapped_write_memory_64 = EmitWrappedWriteMemory<64>(code, conf, prelude_info.write_memory_64, return_from_run_code);
+    prelude_info.wrapped_exclusive_write_memory_8 = EmitWrappedExclusiveWriteMemory(code, conf, prelude_info.exclusive_write_memory_8, return_from_run_code);
+    prelude_info.wrapped_exclusive_write_memory_16 = EmitWrappedExclusiveWriteMemory(code, conf, prelude_info.exclusive_write_memory_16, return_from_run_code);
+    prelude_info.wrapped_exclusive_write_memory_32 = EmitWrappedExclusiveWriteMemory(code, conf, prelude_info.exclusive_write_memory_32, return_from_run_code);
+    prelude_info.wrapped_exclusive_write_memory_64 = EmitWrappedExclusiveWriteMemory(code, conf, prelude_info.exclusive_write_memory_64, return_from_run_code);
 }
 
 void* AddressSpace::EmitFastDispatch(bool enable_cycle_counting) {
@@ -314,6 +316,8 @@ void* AddressSpace::EmitFindStackRange(const EmitConfig& conf) {
     code.LDP(X4, X5, SP, 32);
     code.LDP(X2, X3, SP, 16);
     code.LDP(X0, X1, SP, POST_INDEXED, 48);
+    code.SUB(Xscratch0, Xscratch0, Xstackstart);
+    code.CMP(Xscratch0, Xstacklimit);
     code.RET();
     return target;
 }

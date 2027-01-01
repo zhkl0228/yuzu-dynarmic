@@ -11,6 +11,7 @@
 #include "dynarmic/backend/arm64/abi.h"
 #include "dynarmic/backend/arm64/devirtualize.h"
 #include "dynarmic/backend/arm64/emit_arm64.h"
+#include "dynarmic/backend/arm64/emit_arm64_memory.h"
 #include "dynarmic/backend/arm64/fpsr_manager.h"
 #include "dynarmic/backend/arm64/host_feature.h"
 #include "dynarmic/backend/arm64/stack_layout.h"
@@ -50,36 +51,6 @@ static void* EmitCallTrampoline(oaknut::CodeGenerator& code, T* this_) {
     return target;
 }
 
-template<auto mfp, typename T>
-static void* EmitWrappedReadCallTrampoline(oaknut::CodeGenerator& code, T* this_) {
-    using namespace oaknut::util;
-
-    const auto info = Devirtualize<mfp>(this_);
-
-    oaknut::Label l_addr, l_this;
-
-    constexpr u64 save_regs = ABI_CALLER_SAVE & ~ToRegList(Xscratch0);
-
-    void* target = code.xptr<void*>();
-    ABI_PushRegisters(code, save_regs, 0);
-    EmitForgetStackRange(code);
-    code.LDR(X0, l_this);
-    code.MOV(X1, Xscratch0);
-    code.LDR(Xscratch0, l_addr);
-    code.BLR(Xscratch0);
-    code.MOV(Xscratch0, X0);
-    ABI_PopRegisters(code, save_regs, 0);
-    code.RET();
-
-    code.align(8);
-    code.l(l_this);
-    code.dx(info.this_ptr);
-    code.l(l_addr);
-    code.dx(info.fn_ptr);
-
-    return target;
-}
-
 template<auto callback, typename T>
 static void* EmitExclusiveReadCallTrampoline(oaknut::CodeGenerator& code, const A64::UserConfig& conf) {
     using namespace oaknut::util;
@@ -102,36 +73,6 @@ static void* EmitExclusiveReadCallTrampoline(oaknut::CodeGenerator& code, const 
     code.dx(mcl::bit_cast<u64>(&conf));
     code.l(l_addr);
     code.dx(mcl::bit_cast<u64>(Common::FptrCast(fn)));
-
-    return target;
-}
-
-template<auto mfp, typename T>
-static void* EmitWrappedWriteCallTrampoline(oaknut::CodeGenerator& code, T* this_) {
-    using namespace oaknut::util;
-
-    const auto info = Devirtualize<mfp>(this_);
-
-    oaknut::Label l_addr, l_this;
-
-    constexpr u64 save_regs = ABI_CALLER_SAVE;
-
-    void* target = code.xptr<void*>();
-    ABI_PushRegisters(code, save_regs, 0);
-    EmitForgetStackRange(code);
-    code.LDR(X0, l_this);
-    code.MOV(X1, Xscratch0);
-    code.MOV(X2, Xscratch1);
-    code.LDR(Xscratch0, l_addr);
-    code.BLR(Xscratch0);
-    ABI_PopRegisters(code, save_regs, 0);
-    code.RET();
-
-    code.align(8);
-    code.l(l_this);
-    code.dx(info.this_ptr);
-    code.l(l_addr);
-    code.dx(info.fn_ptr);
 
     return target;
 }
@@ -191,36 +132,6 @@ static void* EmitRead128CallTrampoline(oaknut::CodeGenerator& code, A64::UserCal
     return target;
 }
 
-static void* EmitWrappedRead128CallTrampoline(oaknut::CodeGenerator& code, A64::UserCallbacks* this_) {
-    using namespace oaknut::util;
-
-    const auto info = Devirtualize<&A64::UserCallbacks::MemoryRead128>(this_);
-
-    oaknut::Label l_addr, l_this;
-
-    constexpr u64 save_regs = ABI_CALLER_SAVE & ~ToRegList(Q0);
-
-    void* target = code.xptr<void*>();
-    ABI_PushRegisters(code, save_regs, 0);
-    EmitForgetStackRange(code);
-    code.LDR(X0, l_this);
-    code.MOV(X1, Xscratch0);
-    code.LDR(Xscratch0, l_addr);
-    code.BLR(Xscratch0);
-    code.FMOV(D0, X0);
-    code.FMOV(V0.D()[1], X1);
-    ABI_PopRegisters(code, save_regs, 0);
-    code.RET();
-
-    code.align(8);
-    code.l(l_this);
-    code.dx(info.this_ptr);
-    code.l(l_addr);
-    code.dx(info.fn_ptr);
-
-    return target;
-}
-
 static void* EmitExclusiveRead128CallTrampoline(oaknut::CodeGenerator& code, const A64::UserConfig& conf) {
     using namespace oaknut::util;
 
@@ -264,36 +175,6 @@ static void* EmitWrite128CallTrampoline(oaknut::CodeGenerator& code, A64::UserCa
     code.FMOV(X3, V0.D()[1]);
     code.LDR(Xscratch0, l_addr);
     code.BR(Xscratch0);
-
-    code.align(8);
-    code.l(l_this);
-    code.dx(info.this_ptr);
-    code.l(l_addr);
-    code.dx(info.fn_ptr);
-
-    return target;
-}
-
-static void* EmitWrappedWrite128CallTrampoline(oaknut::CodeGenerator& code, A64::UserCallbacks* this_) {
-    using namespace oaknut::util;
-
-    const auto info = Devirtualize<&A64::UserCallbacks::MemoryWrite128>(this_);
-
-    oaknut::Label l_addr, l_this;
-
-    constexpr u64 save_regs = ABI_CALLER_SAVE;
-
-    void* target = code.xptr<void*>();
-    ABI_PushRegisters(code, save_regs, 0);
-    EmitForgetStackRange(code);
-    code.LDR(X0, l_this);
-    code.MOV(X1, Xscratch0);
-    code.FMOV(X2, D0);
-    code.FMOV(X3, V0.D()[1]);
-    code.LDR(Xscratch0, l_addr);
-    code.BLR(Xscratch0);
-    ABI_PopRegisters(code, save_regs, 0);
-    code.RET();
 
     code.align(8);
     code.l(l_this);
@@ -387,11 +268,6 @@ void A64AddressSpace::EmitPrelude() {
     prelude_info.read_memory_32 = EmitCallTrampoline<&A64::UserCallbacks::MemoryRead32>(code, conf.callbacks);
     prelude_info.read_memory_64 = EmitCallTrampoline<&A64::UserCallbacks::MemoryRead64>(code, conf.callbacks);
     prelude_info.read_memory_128 = EmitRead128CallTrampoline(code, conf.callbacks);
-    prelude_info.wrapped_read_memory_8 = EmitWrappedReadCallTrampoline<&A64::UserCallbacks::MemoryRead8>(code, conf.callbacks);
-    prelude_info.wrapped_read_memory_16 = EmitWrappedReadCallTrampoline<&A64::UserCallbacks::MemoryRead16>(code, conf.callbacks);
-    prelude_info.wrapped_read_memory_32 = EmitWrappedReadCallTrampoline<&A64::UserCallbacks::MemoryRead32>(code, conf.callbacks);
-    prelude_info.wrapped_read_memory_64 = EmitWrappedReadCallTrampoline<&A64::UserCallbacks::MemoryRead64>(code, conf.callbacks);
-    prelude_info.wrapped_read_memory_128 = EmitWrappedRead128CallTrampoline(code, conf.callbacks);
     prelude_info.exclusive_read_memory_8 = EmitExclusiveReadCallTrampoline<&A64::UserCallbacks::MemoryRead8, u8>(code, conf);
     prelude_info.exclusive_read_memory_16 = EmitExclusiveReadCallTrampoline<&A64::UserCallbacks::MemoryRead16, u16>(code, conf);
     prelude_info.exclusive_read_memory_32 = EmitExclusiveReadCallTrampoline<&A64::UserCallbacks::MemoryRead32, u32>(code, conf);
@@ -402,21 +278,11 @@ void A64AddressSpace::EmitPrelude() {
     prelude_info.write_memory_32 = EmitCallTrampoline<&A64::UserCallbacks::MemoryWrite32>(code, conf.callbacks);
     prelude_info.write_memory_64 = EmitCallTrampoline<&A64::UserCallbacks::MemoryWrite64>(code, conf.callbacks);
     prelude_info.write_memory_128 = EmitWrite128CallTrampoline(code, conf.callbacks);
-    prelude_info.wrapped_write_memory_8 = EmitWrappedWriteCallTrampoline<&A64::UserCallbacks::MemoryWrite8>(code, conf.callbacks);
-    prelude_info.wrapped_write_memory_16 = EmitWrappedWriteCallTrampoline<&A64::UserCallbacks::MemoryWrite16>(code, conf.callbacks);
-    prelude_info.wrapped_write_memory_32 = EmitWrappedWriteCallTrampoline<&A64::UserCallbacks::MemoryWrite32>(code, conf.callbacks);
-    prelude_info.wrapped_write_memory_64 = EmitWrappedWriteCallTrampoline<&A64::UserCallbacks::MemoryWrite64>(code, conf.callbacks);
-    prelude_info.wrapped_write_memory_128 = EmitWrappedWrite128CallTrampoline(code, conf.callbacks);
     prelude_info.exclusive_write_memory_8 = EmitExclusiveWriteCallTrampoline<&A64::UserCallbacks::MemoryWriteExclusive8, u8>(code, conf);
     prelude_info.exclusive_write_memory_16 = EmitExclusiveWriteCallTrampoline<&A64::UserCallbacks::MemoryWriteExclusive16, u16>(code, conf);
     prelude_info.exclusive_write_memory_32 = EmitExclusiveWriteCallTrampoline<&A64::UserCallbacks::MemoryWriteExclusive32, u32>(code, conf);
     prelude_info.exclusive_write_memory_64 = EmitExclusiveWriteCallTrampoline<&A64::UserCallbacks::MemoryWriteExclusive64, u64>(code, conf);
     prelude_info.exclusive_write_memory_128 = EmitExclusiveWrite128CallTrampoline(code, conf);
-    prelude_info.wrapped_exclusive_write_memory_8 = EmitWrappedExclusiveWrite(prelude_info.exclusive_write_memory_8);
-    prelude_info.wrapped_exclusive_write_memory_16 = EmitWrappedExclusiveWrite(prelude_info.exclusive_write_memory_16);
-    prelude_info.wrapped_exclusive_write_memory_32 = EmitWrappedExclusiveWrite(prelude_info.exclusive_write_memory_32);
-    prelude_info.wrapped_exclusive_write_memory_64 = EmitWrappedExclusiveWrite(prelude_info.exclusive_write_memory_64);
-    prelude_info.wrapped_exclusive_write_memory_128 = EmitWrappedExclusiveWrite(prelude_info.exclusive_write_memory_128);
     prelude_info.call_svc = EmitCallTrampoline<&A64::UserCallbacks::CallSVC>(code, conf.callbacks);
     prelude_info.exception_raised = EmitCallTrampoline<&A64::UserCallbacks::ExceptionRaised>(code, conf.callbacks);
     prelude_info.interpreter_fallback = EmitCallTrampoline<&A64::UserCallbacks::InterpreterFallback>(code, conf.callbacks);
@@ -428,6 +294,12 @@ void A64AddressSpace::EmitPrelude() {
     prelude_info.get_ticks_remaining = EmitCallTrampoline<&A64::UserCallbacks::GetTicksRemaining>(code, conf.callbacks);
 
     oaknut::Label return_from_run_code, l_return_to_dispatcher;
+
+    const EmitConfig emit_conf = GetEmitConfig();
+    EmitWrappedAccesses(emit_conf, return_from_run_code);
+    prelude_info.wrapped_read_memory_128 = EmitWrappedReadMemory<128>(code, emit_conf, prelude_info.read_memory_128, return_from_run_code);
+    prelude_info.wrapped_write_memory_128 = EmitWrappedWriteMemory<128>(code, emit_conf, prelude_info.write_memory_128, return_from_run_code);
+    prelude_info.wrapped_exclusive_write_memory_128 = EmitWrappedExclusiveWriteMemory(code, emit_conf, prelude_info.exclusive_write_memory_128, return_from_run_code);
 
     prelude_info.run_code = code.xptr<PreludeInfo::RunCodeFuncType>();
     {
@@ -555,7 +427,7 @@ void A64AddressSpace::EmitPrelude() {
 
     prelude_info.fast_dispatch = EmitFastDispatch(conf.enable_cycle_counting);
     if (conf.page_table) {
-        prelude_info.find_stack_range = EmitFindStackRange(GetEmitConfig());
+        prelude_info.find_stack_range = EmitFindStackRange(emit_conf);
     }
 
     prelude_info.return_from_run_code = code.xptr<void*>();
@@ -639,8 +511,11 @@ EmitConfig A64AddressSpace::GetEmitConfig() {
         .emit_condition_failed_terminal = EmitA64ConditionFailedTerminal,
         .emit_terminal = EmitA64Terminal,
         .emit_check_memory_abort = EmitA64CheckMemoryAbort,
-        .emit_store_access_pc = EmitA64StoreAccessPC,
+        .emit_store_access_location = EmitA64StoreAccessLocation,
+        .emit_restore_location = EmitA64RestoreLocation,
 
+        .state_pc_offset = offsetof(A64JitState, pc),
+        .state_pc_size = sizeof(u64),
         .state_nzcv_offset = offsetof(A64JitState, cpsr_nzcv),
         .state_fpsr_offset = offsetof(A64JitState, fpsr),
         .state_exclusive_state_offset = offsetof(A64JitState, exclusive_state),

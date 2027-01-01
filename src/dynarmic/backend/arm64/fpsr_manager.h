@@ -53,11 +53,11 @@ public:
     /// Whether the guest still has the FPCR that the block is for: code of the host may change it as well.
     bool HasFpcrOfBlock() const { return has_fpcr_of_block; }
 
-    /// For a path aside that calls the host, while the rest of the block goes on with the status that it has there.
-    /// Both clobber Xscratch0 and Xscratch1.
+    /// For a path aside that calls wrapped functions of the prelude, which do what the FPSR needs around the code of the host, while the
+    /// rest of the block goes on with the status that it has there. Both clobber Xscratch0 and Xscratch1.
     const Status& GetStatus() const { return status; }
-    void EmitBeforeCall(const Status& status);
-    void EmitAfterCall(const Status& status);
+    void EmitBeforeWrappedCalls(const Status& status);
+    void EmitAfterWrappedCalls(const Status& status);
     /// Before the block is left right after code of the host ran. Clobbers Xscratch0 and Xscratch1.
     void EmitLeaveAfterCall() { EmitLoad(code, state_fpsr_offset); }
 

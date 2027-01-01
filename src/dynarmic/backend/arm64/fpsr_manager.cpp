@@ -17,7 +17,12 @@ FpsrManager::FpsrManager(oaknut::CodeGenerator& code, size_t state_fpsr_offset, 
         : code{code}, state_fpsr_offset{state_fpsr_offset}, guest_fpcr{guest_fpcr}, status{true, guest_fpcr} {}
 
 void FpsrManager::Spill() {
-    EmitBeforeCall(status);
+    if (status.fpsr_loaded) {
+        EmitSpill(code, state_fpsr_offset);
+    }
+    if (status.fpcr != guest_fpcr) {
+        EmitFpcr(guest_fpcr);
+    }
     status = {false, guest_fpcr};
     has_fpcr_of_block = false;
 }
@@ -39,19 +44,16 @@ void FpsrManager::Load(FP::FPCR fpcr) {
     }
 }
 
-void FpsrManager::EmitBeforeCall(const Status& status) {
-    if (status.fpsr_loaded) {
-        EmitSpill(code, state_fpsr_offset);
+void FpsrManager::EmitBeforeWrappedCalls(const Status& status) {
+    if (!status.fpsr_loaded) {
+        EmitLoad(code, state_fpsr_offset);
     }
     if (status.fpcr != guest_fpcr) {
         EmitFpcr(guest_fpcr);
     }
 }
 
-void FpsrManager::EmitAfterCall(const Status& status) {
-    if (status.fpsr_loaded) {
-        EmitLoad(code, state_fpsr_offset);
-    }
+void FpsrManager::EmitAfterWrappedCalls(const Status& status) {
     if (status.fpcr != guest_fpcr) {
         EmitFpcr(status.fpcr);
     }
