@@ -30,7 +30,7 @@ static void EmitTwoOp(oaknut::CodeGenerator&, EmitContext& ctx, IR::Inst* inst, 
     auto Vresult = ctx.reg_alloc.WriteVec<bitsize>(inst);
     auto Voperand = ctx.reg_alloc.ReadVec<bitsize>(args[0]);
     RegAlloc::Realize(Vresult, Voperand);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR());
 
     emit(Vresult, Voperand);
 }
@@ -42,7 +42,7 @@ static void EmitThreeOp(oaknut::CodeGenerator&, EmitContext& ctx, IR::Inst* inst
     auto Va = ctx.reg_alloc.ReadVec<bitsize>(args[0]);
     auto Vb = ctx.reg_alloc.ReadVec<bitsize>(args[1]);
     RegAlloc::Realize(Vresult, Va, Vb);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR());
 
     emit(Vresult, Va, Vb);
 }
@@ -55,7 +55,7 @@ static void EmitFourOp(oaknut::CodeGenerator&, EmitContext& ctx, IR::Inst* inst,
     auto Vb = ctx.reg_alloc.ReadVec<bitsize>(args[1]);
     auto Vc = ctx.reg_alloc.ReadVec<bitsize>(args[2]);
     RegAlloc::Realize(Vresult, Va, Vb, Vc);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR());
 
     emit(Vresult, Va, Vb, Vc);
 }
@@ -67,7 +67,7 @@ static void EmitConvert(oaknut::CodeGenerator&, EmitContext& ctx, IR::Inst* inst
     auto Vfrom = ctx.reg_alloc.ReadVec<bitsize_from>(args[0]);
     const auto rounding_mode = static_cast<FP::RoundingMode>(args[1].GetImmediateU8());
     RegAlloc::Realize(Vto, Vfrom);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR());
 
     ASSERT(rounding_mode == ctx.FPCR().RMode());
 
@@ -105,7 +105,7 @@ static void EmitToFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst*
     const size_t fbits = args[1].GetImmediateU8();
     const auto rounding_mode = static_cast<FP::RoundingMode>(args[2].GetImmediateU8());
     RegAlloc::Realize(Rto, Vfrom);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR());
 
     if (rounding_mode == FP::RoundingMode::TowardsZero) {
         if constexpr (is_signed) {
@@ -183,22 +183,12 @@ static void EmitFromFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Ins
     const size_t fbits = args[1].GetImmediateU8();
     const auto rounding_mode = static_cast<FP::RoundingMode>(args[2].GetImmediateU8());
     RegAlloc::Realize(Vto, Rfrom);
-    ctx.fpsr.Load();
 
-    if (rounding_mode == ctx.FPCR().RMode()) {
-        emit(Vto, Rfrom, fbits);
-    } else {
-        FP::FPCR new_fpcr = ctx.FPCR();
-        new_fpcr.RMode(rounding_mode);
+    FP::FPCR fpcr = ctx.FPCR();
+    fpcr.RMode(rounding_mode);
+    ctx.fpsr.Load(fpcr);
 
-        code.MOV(Wscratch0, new_fpcr.Value());
-        code.MSR(oaknut::SystemReg::FPCR, Xscratch0);
-
-        emit(Vto, Rfrom, fbits);
-
-        code.MOV(Wscratch0, ctx.FPCR().Value());
-        code.MSR(oaknut::SystemReg::FPCR, Xscratch0);
-    }
+    emit(Vto, Rfrom, fbits);
 }
 
 template<>
@@ -238,7 +228,7 @@ void EmitCompare(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) 
 
     if (args[1].IsImmediate() && args[1].GetImmediateU64() == 0) {
         RegAlloc::Realize(flags, Va);
-        ctx.fpsr.Load();
+        ctx.fpsr.Load(ctx.FPCR());
 
         if (exc_on_qnan) {
             code.FCMPE(Va, 0);
@@ -248,7 +238,7 @@ void EmitCompare(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) 
     } else {
         auto Vb = ctx.reg_alloc.ReadVec<size>(args[1]);
         RegAlloc::Realize(flags, Va, Vb);
-        ctx.fpsr.Load();
+        ctx.fpsr.Load(ctx.FPCR());
 
         if (exc_on_qnan) {
             code.FCMPE(Va, Vb);
@@ -476,7 +466,7 @@ void EmitIR<IR::Opcode::FPRoundInt32>(oaknut::CodeGenerator& code, EmitContext& 
     auto Sresult = ctx.reg_alloc.WriteS(inst);
     auto Soperand = ctx.reg_alloc.ReadS(args[0]);
     RegAlloc::Realize(Sresult, Soperand);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR());
 
     if (exact) {
         ASSERT(ctx.FPCR().RMode() == rounding_mode);
@@ -513,7 +503,7 @@ void EmitIR<IR::Opcode::FPRoundInt64>(oaknut::CodeGenerator& code, EmitContext& 
     auto Dresult = ctx.reg_alloc.WriteD(inst);
     auto Doperand = ctx.reg_alloc.ReadD(args[0]);
     RegAlloc::Realize(Dresult, Doperand);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR());
 
     if (exact) {
         ASSERT(ctx.FPCR().RMode() == rounding_mode);
@@ -631,7 +621,7 @@ void EmitIR<IR::Opcode::FPDoubleToSingle>(oaknut::CodeGenerator& code, EmitConte
         auto Sto = ctx.reg_alloc.WriteS(inst);
         auto Dfrom = ctx.reg_alloc.ReadD(args[0]);
         RegAlloc::Realize(Sto, Dfrom);
-        ctx.fpsr.Load();
+        ctx.fpsr.Load(ctx.FPCR());
 
         code.FCVTXN(Sto, Dfrom);
 

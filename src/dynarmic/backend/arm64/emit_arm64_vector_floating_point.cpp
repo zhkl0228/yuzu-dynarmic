@@ -51,28 +51,15 @@ template<typename T>
 using VectorArray = std::array<T, A64FullVectorWidth::value / mcl::bitsizeof<T>>;
 
 template<typename EmitFn>
-static void MaybeStandardFPSCRValue(oaknut::CodeGenerator& code, EmitContext& ctx, bool fpcr_controlled, EmitFn emit) {
-    if (ctx.FPCR(fpcr_controlled) != ctx.FPCR()) {
-        code.MOV(Wscratch0, ctx.FPCR(fpcr_controlled).Value());
-        code.MSR(oaknut::SystemReg::FPCR, Xscratch0);
-        emit();
-        code.MOV(Wscratch0, ctx.FPCR().Value());
-        code.MSR(oaknut::SystemReg::FPCR, Xscratch0);
-    } else {
-        emit();
-    }
-}
-
-template<typename EmitFn>
 static void EmitTwoOp(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, EmitFn emit) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
     auto Qresult = ctx.reg_alloc.WriteQ(inst);
     auto Qa = ctx.reg_alloc.ReadQ(args[0]);
     const bool fpcr_controlled = args[1].IsVoid() || args[1].GetImmediateU1();
     RegAlloc::Realize(Qresult, Qa);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR(fpcr_controlled));
 
-    MaybeStandardFPSCRValue(code, ctx, fpcr_controlled, [&] { emit(Qresult, Qa); });
+    emit(Qresult, Qa);
 }
 
 template<size_t size, typename EmitFn>
@@ -98,9 +85,9 @@ static void EmitThreeOp(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst*
     auto Qb = ctx.reg_alloc.ReadQ(args[1]);
     const bool fpcr_controlled = args[2].GetImmediateU1();
     RegAlloc::Realize(Qresult, Qa, Qb);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR(fpcr_controlled));
 
-    MaybeStandardFPSCRValue(code, ctx, fpcr_controlled, [&] { emit(Qresult, Qa, Qb); });
+    emit(Qresult, Qa, Qb);
 }
 
 template<size_t size, typename EmitFn>
@@ -126,19 +113,17 @@ static void EmitFMA(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* ins
     auto Qn = ctx.reg_alloc.ReadQ(args[2]);
     const bool fpcr_controlled = args[3].GetImmediateU1();
     RegAlloc::Realize(Qresult, Qm, Qn);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR(fpcr_controlled));
 
-    MaybeStandardFPSCRValue(code, ctx, fpcr_controlled, [&] {
-        if constexpr (size == 16) {
-            emit(Qresult->H8(), Qm->H8(), Qn->H8());
-        } else if constexpr (size == 32) {
-            emit(Qresult->S4(), Qm->S4(), Qn->S4());
-        } else if constexpr (size == 64) {
-            emit(Qresult->D2(), Qm->D2(), Qn->D2());
-        } else {
-            static_assert(Common::always_false_v<mcl::mp::lift_value<size>>);
-        }
-    });
+    if constexpr (size == 16) {
+        emit(Qresult->H8(), Qm->H8(), Qn->H8());
+    } else if constexpr (size == 32) {
+        emit(Qresult->S4(), Qm->S4(), Qn->S4());
+    } else if constexpr (size == 64) {
+        emit(Qresult->D2(), Qm->D2(), Qn->D2());
+    } else {
+        static_assert(Common::always_false_v<mcl::mp::lift_value<size>>);
+    }
 }
 
 template<size_t size, typename EmitFn>
@@ -151,19 +136,17 @@ static void EmitFromFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Ins
     const bool fpcr_controlled = args[3].GetImmediateU1();
     ASSERT(rounding_mode == ctx.FPCR(fpcr_controlled).RMode());
     RegAlloc::Realize(Qto, Qfrom);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR(fpcr_controlled));
 
-    MaybeStandardFPSCRValue(code, ctx, fpcr_controlled, [&] {
-        if constexpr (size == 16) {
-            emit(Qto->H8(), Qfrom->H8(), fbits);
-        } else if constexpr (size == 32) {
-            emit(Qto->S4(), Qfrom->S4(), fbits);
-        } else if constexpr (size == 64) {
-            emit(Qto->D2(), Qfrom->D2(), fbits);
-        } else {
-            static_assert(Common::always_false_v<mcl::mp::lift_value<size>>);
-        }
-    });
+    if constexpr (size == 16) {
+        emit(Qto->H8(), Qfrom->H8(), fbits);
+    } else if constexpr (size == 32) {
+        emit(Qto->S4(), Qfrom->S4(), fbits);
+    } else if constexpr (size == 64) {
+        emit(Qto->D2(), Qfrom->D2(), fbits);
+    } else {
+        static_assert(Common::always_false_v<mcl::mp::lift_value<size>>);
+    }
 }
 
 template<size_t fsize, bool is_signed>
@@ -175,7 +158,7 @@ void EmitToFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) 
     const auto rounding_mode = static_cast<FP::RoundingMode>(args[2].GetImmediateU8());
     const bool fpcr_controlled = inst->GetArg(3).GetU1();
     RegAlloc::Realize(Qto, Qfrom);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR(fpcr_controlled));
 
     auto Vto = [&] {
         if constexpr (fsize == 16) {
@@ -200,74 +183,72 @@ void EmitToFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) 
         }
     }();
 
-    MaybeStandardFPSCRValue(code, ctx, fpcr_controlled, [&] {
-        if (rounding_mode == FP::RoundingMode::TowardsZero) {
-            if constexpr (is_signed) {
-                if (fbits) {
-                    code.FCVTZS(Vto, Vfrom, fbits);
-                } else {
-                    code.FCVTZS(Vto, Vfrom);
-                }
+    if (rounding_mode == FP::RoundingMode::TowardsZero) {
+        if constexpr (is_signed) {
+            if (fbits) {
+                code.FCVTZS(Vto, Vfrom, fbits);
             } else {
-                if (fbits) {
-                    code.FCVTZU(Vto, Vfrom, fbits);
-                } else {
-                    code.FCVTZU(Vto, Vfrom);
-                }
+                code.FCVTZS(Vto, Vfrom);
             }
         } else {
-            ASSERT(fbits == 0);
-            if constexpr (is_signed) {
-                switch (rounding_mode) {
-                case FP::RoundingMode::ToNearest_TieEven:
-                    code.FCVTNS(Vto, Vfrom);
-                    break;
-                case FP::RoundingMode::TowardsPlusInfinity:
-                    code.FCVTPS(Vto, Vfrom);
-                    break;
-                case FP::RoundingMode::TowardsMinusInfinity:
-                    code.FCVTMS(Vto, Vfrom);
-                    break;
-                case FP::RoundingMode::TowardsZero:
-                    code.FCVTZS(Vto, Vfrom);
-                    break;
-                case FP::RoundingMode::ToNearest_TieAwayFromZero:
-                    code.FCVTAS(Vto, Vfrom);
-                    break;
-                case FP::RoundingMode::ToOdd:
-                    UNIMPLEMENTED();
-                    break;
-                default:
-                    ASSERT_FALSE("Invalid RoundingMode");
-                    break;
-                }
+            if (fbits) {
+                code.FCVTZU(Vto, Vfrom, fbits);
             } else {
-                switch (rounding_mode) {
-                case FP::RoundingMode::ToNearest_TieEven:
-                    code.FCVTNU(Vto, Vfrom);
-                    break;
-                case FP::RoundingMode::TowardsPlusInfinity:
-                    code.FCVTPU(Vto, Vfrom);
-                    break;
-                case FP::RoundingMode::TowardsMinusInfinity:
-                    code.FCVTMU(Vto, Vfrom);
-                    break;
-                case FP::RoundingMode::TowardsZero:
-                    code.FCVTZU(Vto, Vfrom);
-                    break;
-                case FP::RoundingMode::ToNearest_TieAwayFromZero:
-                    code.FCVTAU(Vto, Vfrom);
-                    break;
-                case FP::RoundingMode::ToOdd:
-                    UNIMPLEMENTED();
-                    break;
-                default:
-                    ASSERT_FALSE("Invalid RoundingMode");
-                    break;
-                }
+                code.FCVTZU(Vto, Vfrom);
             }
         }
-    });
+    } else {
+        ASSERT(fbits == 0);
+        if constexpr (is_signed) {
+            switch (rounding_mode) {
+            case FP::RoundingMode::ToNearest_TieEven:
+                code.FCVTNS(Vto, Vfrom);
+                break;
+            case FP::RoundingMode::TowardsPlusInfinity:
+                code.FCVTPS(Vto, Vfrom);
+                break;
+            case FP::RoundingMode::TowardsMinusInfinity:
+                code.FCVTMS(Vto, Vfrom);
+                break;
+            case FP::RoundingMode::TowardsZero:
+                code.FCVTZS(Vto, Vfrom);
+                break;
+            case FP::RoundingMode::ToNearest_TieAwayFromZero:
+                code.FCVTAS(Vto, Vfrom);
+                break;
+            case FP::RoundingMode::ToOdd:
+                UNIMPLEMENTED();
+                break;
+            default:
+                ASSERT_FALSE("Invalid RoundingMode");
+                break;
+            }
+        } else {
+            switch (rounding_mode) {
+            case FP::RoundingMode::ToNearest_TieEven:
+                code.FCVTNU(Vto, Vfrom);
+                break;
+            case FP::RoundingMode::TowardsPlusInfinity:
+                code.FCVTPU(Vto, Vfrom);
+                break;
+            case FP::RoundingMode::TowardsMinusInfinity:
+                code.FCVTMU(Vto, Vfrom);
+                break;
+            case FP::RoundingMode::TowardsZero:
+                code.FCVTZU(Vto, Vfrom);
+                break;
+            case FP::RoundingMode::ToNearest_TieAwayFromZero:
+                code.FCVTAU(Vto, Vfrom);
+                break;
+            case FP::RoundingMode::ToOdd:
+                UNIMPLEMENTED();
+                break;
+            default:
+                ASSERT_FALSE("Invalid RoundingMode");
+                break;
+            }
+        }
+    }
 }
 
 template<typename Fn, size_t... index>
@@ -352,7 +333,7 @@ static void EmitRoundInt(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst
     auto Qresult = ctx.reg_alloc.WriteQ(inst);
     auto Qoperand = ctx.reg_alloc.ReadQ(args[0]);
     RegAlloc::Realize(Qresult, Qoperand);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR(fpcr_controlled));
 
     const auto emit = [&](auto Vresult, auto Voperand) {
         if (exact) {
@@ -381,17 +362,15 @@ static void EmitRoundInt(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst
         }
     };
 
-    MaybeStandardFPSCRValue(code, ctx, fpcr_controlled, [&] {
-        if constexpr (size == 16) {
-            emit(Qresult->H8(), Qoperand->H8());
-        } else if constexpr (size == 32) {
-            emit(Qresult->S4(), Qoperand->S4());
-        } else if constexpr (size == 64) {
-            emit(Qresult->D2(), Qoperand->D2());
-        } else {
-            static_assert(Common::always_false_v<mcl::mp::lift_value<size>>);
-        }
-    });
+    if constexpr (size == 16) {
+        emit(Qresult->H8(), Qoperand->H8());
+    } else if constexpr (size == 32) {
+        emit(Qresult->S4(), Qoperand->S4());
+    } else if constexpr (size == 64) {
+        emit(Qresult->D2(), Qoperand->D2());
+    } else {
+        static_assert(Common::always_false_v<mcl::mp::lift_value<size>>);
+    }
 }
 
 template<>
@@ -468,11 +447,9 @@ void EmitIR<IR::Opcode::FPVectorFromHalf32>(oaknut::CodeGenerator& code, EmitCon
     auto Qresult = ctx.reg_alloc.WriteQ(inst);
     auto Doperand = ctx.reg_alloc.ReadD(args[0]);
     RegAlloc::Realize(Qresult, Doperand);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR(fpcr_controlled));
 
-    MaybeStandardFPSCRValue(code, ctx, fpcr_controlled, [&] {
-        code.FCVTL(Qresult->S4(), Doperand->H4());
-    });
+    code.FCVTL(Qresult->S4(), Doperand->H4());
 }
 
 template<>
@@ -923,11 +900,9 @@ void EmitIR<IR::Opcode::FPVectorToHalf32>(oaknut::CodeGenerator& code, EmitConte
     auto Dresult = ctx.reg_alloc.WriteD(inst);
     auto Qoperand = ctx.reg_alloc.ReadQ(args[0]);
     RegAlloc::Realize(Dresult, Qoperand);
-    ctx.fpsr.Load();
+    ctx.fpsr.Load(ctx.FPCR(fpcr_controlled));
 
-    MaybeStandardFPSCRValue(code, ctx, fpcr_controlled, [&] {
-        code.FCVTN(Dresult->H4(), Qoperand->S4());
-    });
+    code.FCVTN(Dresult->H4(), Qoperand->S4());
 }
 
 template<>

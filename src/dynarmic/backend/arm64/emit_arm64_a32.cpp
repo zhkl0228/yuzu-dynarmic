@@ -694,6 +694,7 @@ void EmitIR<IR::Opcode::A32SetFpscr>(oaknut::CodeGenerator& code, EmitContext& c
     auto Wfpscr = ctx.reg_alloc.ReadW(args[0]);
     RegAlloc::Realize(Wfpscr);
     ctx.fpsr.Overwrite();
+    ctx.fpsr.OverwriteFpcr();
 
     static_assert(offsetof(A32JitState, fpsr) + sizeof(u32) == offsetof(A32JitState, fpsr_nzcv));
 

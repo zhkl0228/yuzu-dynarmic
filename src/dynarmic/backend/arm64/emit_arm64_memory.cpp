@@ -448,7 +448,6 @@ void InlinePageTableEmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx
         }
     }();
     const bool ordered = IsOrdered(args[2].GetImmediateAccType());
-    ctx.fpsr.Spill();
     ctx.reg_alloc.SpillFlags();
     RegAlloc::Realize(Xaddr, Rvalue);
 
@@ -457,8 +456,9 @@ void InlinePageTableEmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx
     const auto [Xbase, Xoffset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx, Xaddr, fallback, false);
     EmitMemoryLdr<bitsize>(code, Rvalue->index(), Xbase, Xoffset, ordered);
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end] {
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end] {
         code.l(*fallback);
+        ctx.fpsr.EmitBeforeCall(fp_status);
         ctx.conf.emit_store_access_pc(code, ctx, inst);
         code.MOV(Xscratch0, Xaddr);
         EmitRelocation(code, ctx, WrappedReadMemoryLinkTarget(bitsize));
@@ -470,6 +470,7 @@ void InlinePageTableEmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx
         } else {
             code.MOV(Rvalue.toX(), Xscratch0);
         }
+        ctx.fpsr.EmitAfterCall(fp_status);
         ctx.conf.emit_check_memory_abort(code, ctx, inst, *end);
         code.B(*end);
     });
@@ -489,7 +490,6 @@ void InlinePageTableEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ct
         }
     }();
     const bool ordered = IsOrdered(args[3].GetImmediateAccType());
-    ctx.fpsr.Spill();
     ctx.reg_alloc.SpillFlags();
     RegAlloc::Realize(Xaddr, Rvalue);
 
@@ -498,8 +498,9 @@ void InlinePageTableEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ct
     const auto [Xbase, Xoffset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx, Xaddr, fallback, true);
     EmitMemoryStr<bitsize>(code, Rvalue->index(), Xbase, Xoffset, ordered);
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end] {
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end] {
         code.l(*fallback);
+        ctx.fpsr.EmitBeforeCall(fp_status);
         ctx.conf.emit_store_access_pc(code, ctx, inst);
         if constexpr (bitsize == 128) {
             code.MOV(Xscratch0, Xaddr);
@@ -515,6 +516,7 @@ void InlinePageTableEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ct
         if (ordered) {
             code.DMB(oaknut::BarrierOp::ISH);
         }
+        ctx.fpsr.EmitAfterCall(fp_status);
         ctx.conf.emit_check_memory_abort(code, ctx, inst, *end);
         code.B(*end);
     });
@@ -546,7 +548,6 @@ void InlinePageTableEmitExclusiveReadMemory(oaknut::CodeGenerator& code, EmitCon
         }
     }();
     const bool ordered = IsOrdered(args[2].GetImmediateAccType());
-    ctx.fpsr.Spill();
     ctx.reg_alloc.SpillFlags();
     RegAlloc::Realize(Xaddr, Rvalue);
 
@@ -555,8 +556,9 @@ void InlinePageTableEmitExclusiveReadMemory(oaknut::CodeGenerator& code, EmitCon
     const auto [Xbase, Xoffset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx, Xaddr, fallback, false);
     EmitMemoryLdr<bitsize>(code, Rvalue->index(), Xbase, Xoffset, ordered);
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end] {
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end] {
         code.l(*fallback);
+        ctx.fpsr.EmitBeforeCall(fp_status);
         ctx.conf.emit_store_access_pc(code, ctx, inst);
         code.STRB(WZR, Xstate, ctx.conf.state_exclusive_state_offset); // a read that aborts marks nothing
         code.MOV(Xscratch0, Xaddr);
@@ -569,6 +571,7 @@ void InlinePageTableEmitExclusiveReadMemory(oaknut::CodeGenerator& code, EmitCon
         } else {
             code.MOV(Rvalue.toX(), Xscratch0);
         }
+        ctx.fpsr.EmitAfterCall(fp_status);
         ctx.conf.emit_check_memory_abort(code, ctx, inst, *end);
         code.B(*end);
     });
@@ -630,7 +633,6 @@ void InlinePageTableEmitExclusiveWriteMemory(oaknut::CodeGenerator& code, EmitCo
     }();
     auto Wstatus = ctx.reg_alloc.WriteW(inst);
     const bool ordered = IsOrdered(args[3].GetImmediateAccType());
-    ctx.fpsr.Spill();
     ctx.reg_alloc.SpillFlags();
     RegAlloc::Realize(Xaddr, Rvalue, Wstatus);
 
@@ -653,12 +655,13 @@ void InlinePageTableEmitExclusiveWriteMemory(oaknut::CodeGenerator& code, EmitCo
     EmitMemoryStr<bitsize>(code, Rvalue->index(), Xbase, Xoffset, ordered);
     code.MOV(Wstatus, WZR);
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, Xaddr = *Xaddr, Rvalue = *Rvalue, Wstatus = *Wstatus, ordered, fallback, different, end] {
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, Wstatus = *Wstatus, ordered, fallback, different, end] {
         code.l(*different);
         code.MOV(Wstatus, 1);
         code.B(*end);
 
         code.l(*fallback);
+        ctx.fpsr.EmitBeforeCall(fp_status);
         ctx.conf.emit_store_access_pc(code, ctx, inst);
         if constexpr (bitsize == 128) {
             code.MOV(Q0.B16(), Rvalue.B16());
@@ -674,6 +677,7 @@ void InlinePageTableEmitExclusiveWriteMemory(oaknut::CodeGenerator& code, EmitCo
             code.DMB(oaknut::BarrierOp::ISH);
         }
         code.MOV(Wstatus, Wscratch0);
+        ctx.fpsr.EmitAfterCall(fp_status);
         ctx.conf.emit_check_memory_abort(code, ctx, inst, *end);
         code.B(*end);
     });
@@ -728,7 +732,6 @@ void FastmemEmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::In
         }
     }();
     const bool ordered = IsOrdered(args[2].GetImmediateAccType());
-    ctx.fpsr.Spill();
     ctx.reg_alloc.SpillFlags();
     RegAlloc::Realize(Xaddr, Rvalue);
 
@@ -737,7 +740,7 @@ void FastmemEmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::In
     const auto [Xbase, Xoffset] = FastmemEmitVAddrLookup<bitsize>(code, ctx, Xaddr, fallback);
     const auto fastmem_location = EmitMemoryLdr<bitsize>(code, Rvalue->index(), Xbase, Xoffset, ordered, ShouldExt32(ctx));
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, marker, Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end, fastmem_location] {
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, marker, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end, fastmem_location] {
         ctx.ebi.fastmem_patch_info.emplace(
             fastmem_location - ctx.ebi.entry_point,
             FastmemPatchInfo{
@@ -749,6 +752,7 @@ void FastmemEmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::In
             });
 
         code.l(*fallback);
+        ctx.fpsr.EmitBeforeCall(fp_status);
         ctx.conf.emit_store_access_pc(code, ctx, inst);
         code.MOV(Xscratch0, Xaddr);
         EmitRelocation(code, ctx, WrappedReadMemoryLinkTarget(bitsize));
@@ -760,6 +764,7 @@ void FastmemEmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::In
         } else {
             code.MOV(Rvalue.toX(), Xscratch0);
         }
+        ctx.fpsr.EmitAfterCall(fp_status);
         ctx.conf.emit_check_memory_abort(code, ctx, inst, *end);
         code.B(*end);
     });
@@ -779,7 +784,6 @@ void FastmemEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::I
         }
     }();
     const bool ordered = IsOrdered(args[3].GetImmediateAccType());
-    ctx.fpsr.Spill();
     ctx.reg_alloc.SpillFlags();
     RegAlloc::Realize(Xaddr, Rvalue);
 
@@ -788,7 +792,7 @@ void FastmemEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::I
     const auto [Xbase, Xoffset] = FastmemEmitVAddrLookup<bitsize>(code, ctx, Xaddr, fallback);
     const auto fastmem_location = EmitMemoryStr<bitsize>(code, Rvalue->index(), Xbase, Xoffset, ordered, ShouldExt32(ctx));
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, marker, Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end, fastmem_location] {
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, marker, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end, fastmem_location] {
         ctx.ebi.fastmem_patch_info.emplace(
             fastmem_location - ctx.ebi.entry_point,
             FastmemPatchInfo{
@@ -800,6 +804,7 @@ void FastmemEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::I
             });
 
         code.l(*fallback);
+        ctx.fpsr.EmitBeforeCall(fp_status);
         ctx.conf.emit_store_access_pc(code, ctx, inst);
         if constexpr (bitsize == 128) {
             code.MOV(Xscratch0, Xaddr);
@@ -815,6 +820,7 @@ void FastmemEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::I
         if (ordered) {
             code.DMB(oaknut::BarrierOp::ISH);
         }
+        ctx.fpsr.EmitAfterCall(fp_status);
         ctx.conf.emit_check_memory_abort(code, ctx, inst, *end);
         code.B(*end);
     });

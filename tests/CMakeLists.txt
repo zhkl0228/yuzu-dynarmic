@@ -5,6 +5,7 @@ add_executable(dynarmic_tests
     fp/FPValue.cpp
     fp/mantissa_util_tests.cpp
     fp/unpacked_tests.cpp
+    fp_flags.h
     rand_int.h
 )
 
@@ -14,6 +15,7 @@ if ("A32" IN_LIST DYNARMIC_FRONTENDS)
         A32/test_arm_instructions.cpp
         A32/test_coprocessor.cpp
         A32/test_exclusive_page_table.cpp
+        A32/test_fp_status.cpp
         A32/test_nested_runs.cpp
         A32/test_svc.cpp
         A32/test_thumb_instructions.cpp
@@ -31,6 +33,7 @@ if ("A64" IN_LIST DYNARMIC_FRONTENDS)
         A64/fibonacci.cpp
         A64/fp_half_precision.cpp
         A64/fp_min_max.cpp
+        A64/fp_status.cpp
         A64/ignore_top_byte.cpp
         A64/misaligned_page_table.cpp
         A64/nested_runs.cpp

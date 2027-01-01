@@ -374,6 +374,7 @@ void EmitIR<IR::Opcode::A64SetFPCR>(oaknut::CodeGenerator& code, EmitContext& ct
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
     auto Wvalue = ctx.reg_alloc.ReadW(args[0]);
     RegAlloc::Realize(Wvalue);
+    ctx.fpsr.OverwriteFpcr();
     code.STR(Wvalue, Xstate, offsetof(A64JitState, fpcr));
     code.MSR(oaknut::SystemReg::FPCR, Wvalue->toX());
 }
@@ -383,8 +384,8 @@ void EmitIR<IR::Opcode::A64SetFPSR>(oaknut::CodeGenerator& code, EmitContext& ct
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
     auto Wvalue = ctx.reg_alloc.ReadW(args[0]);
     RegAlloc::Realize(Wvalue);
+    ctx.fpsr.Overwrite();
     code.STR(Wvalue, Xstate, offsetof(A64JitState, fpsr));
-    code.MSR(oaknut::SystemReg::FPSR, Wvalue->toX());
 }
 
 template<>
