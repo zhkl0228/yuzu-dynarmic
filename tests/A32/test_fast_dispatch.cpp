@@ -3,6 +3,7 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "./testenv.h"
 #include "dynarmic/interface/A32/a32.h"
@@ -13,9 +14,16 @@ namespace {
 
 struct FastDispatchEnv final : ArmTestEnv {
     A32::Jit* jit = nullptr;
+    size_t reads_left = 0;
 
     void CallSVC(std::uint32_t) override {
         jit->HaltExecution();
+    }
+    std::uint32_t MemoryRead32(u32 vaddr) override {
+        if (--reads_left == 0) {
+            jit->HaltExecution();
+        }
+        return ArmTestEnv::MemoryRead32(vaddr);
     }
 };
 
@@ -69,4 +77,34 @@ TEST_CASE("arm: Indirect calls of functions that change", "[arm][A32]") {
     CHECK(run(2, 200, 20) == 2240);
     jit.ClearCache();
     CHECK(run(3, 250, 30) == 2860);
+}
+
+TEST_CASE("arm: Halt a loop of indirect branches", "[arm][A32]") {
+    const bool is_return = GENERATE(false, true);
+    CAPTURE(is_return);
+
+    FastDispatchEnv env;
+    A32::UserConfig conf;
+    conf.callbacks = &env;
+    conf.enable_cycle_counting = false;
+    A32::Jit jit{conf};
+    env.jit = &jit;
+    env.reads_left = 100;
+
+    env.code_mem = {
+        0xe2800001,                           // ADD R0, R0, #1
+        0xe5932000,                           // LDR R2, [R3]
+        is_return ? 0xe12fff1e : 0xe12fff11,  // BX LR, BX R1
+        0xe1a00000,                           // NOP
+    };
+    jit.Regs()[1] = 0;
+    jit.Regs()[3] = 0x8000;
+    jit.Regs()[14] = 0;
+    jit.Regs()[15] = 0;
+    jit.SetCpsr(0x000001d0);  // User-mode
+    jit.Run();
+
+    CHECK(env.reads_left == 0);
+    CHECK(jit.Regs()[0] == 100);
+    CHECK(jit.Regs()[15] == 0);
 }

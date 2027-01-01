@@ -3,6 +3,7 @@
  */
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <oaknut/oaknut.hpp>
 
 #include "./testenv.h"
@@ -87,6 +88,9 @@ TEST_CASE("A64: Indirect calls of functions that change", "[a64]") {
 }
 
 TEST_CASE("A64: Halt a loop of indirect branches", "[a64]") {
+    const bool is_return = GENERATE(false, true);
+    CAPTURE(is_return);
+
     FastDispatchEnv env;
     A64::Jit jit{env.Config()};
     env.jit = &jit;
@@ -95,7 +99,11 @@ TEST_CASE("A64: Halt a loop of indirect branches", "[a64]") {
     oaknut::VectorCodeGenerator code{env.code_mem, nullptr};
     code.ADD(X0, X0, 1);
     code.LDR(X2, X3);
-    code.BR(X1);
+    if (is_return) {
+        code.RET(X1);
+    } else {
+        code.BR(X1);
+    }
 
     jit.SetRegister(1, 0);
     jit.SetRegister(3, 0x8000);
