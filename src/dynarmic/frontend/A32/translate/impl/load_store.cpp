@@ -735,16 +735,22 @@ bool TranslatorVisitor::arm_STRH_reg(Cond cond, bool P, bool U, bool W, Reg n, R
 
 static bool LDMHelper(A32::IREmitter& ir, bool W, Reg n, RegList list, IR::U32 start_address, IR::U32 writeback_address) {
     auto address = start_address;
+    auto new_base = W ? std::optional{writeback_address} : std::nullopt;
     for (size_t i = 0; i <= 14; i++) {
         if (mcl::bit::get_bit(i, list)) {
-            ir.SetRegister(static_cast<Reg>(i), ir.ReadMemory32(address, IR::AccType::ATOMIC));
+            const IR::U32 data = ir.ReadMemory32(address, IR::AccType::ATOMIC);
+            if (static_cast<Reg>(i) == n) {
+                new_base = data;
+            } else {
+                ir.SetRegister(static_cast<Reg>(i), data);
+            }
             address = ir.Add(address, ir.Imm32(4));
         }
     }
-    // The writeback after the last load, as in unicorn: a fault leaves the base as it was
+    // The base after the last load, as in unicorn: a fault leaves it as it was
     const auto pc = mcl::bit::get_bit<15>(list) ? std::optional{ir.ReadMemory32(address, IR::AccType::ATOMIC)} : std::nullopt;
-    if (W && !mcl::bit::get_bit(RegNumber(n), list)) {
-        ir.SetRegister(n, writeback_address);
+    if (new_base) {
+        ir.SetRegister(n, *new_base);
     }
     if (pc) {
         ir.LoadWritePC(*pc);

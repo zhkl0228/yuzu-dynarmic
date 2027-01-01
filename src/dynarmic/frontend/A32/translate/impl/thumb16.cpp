@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: 0BSD
  */
 
+#include <optional>
+
 #include <mcl/bit/bit_count.hpp>
 
 #include "dynarmic/frontend/A32/translate/impl/a32_translate_impl.h"
@@ -872,20 +874,23 @@ bool TranslatorVisitor::thumb16_LDMIA(Reg n, RegList reg_list) {
         return UnpredictableInstruction();
     }
 
-    const bool write_back = !mcl::bit::get_bit(static_cast<size_t>(n), reg_list);
     auto address = ir.GetRegister(n);
+    std::optional<IR::U32> loaded_base;
 
     for (size_t i = 0; i < 8; i++) {
         if (mcl::bit::get_bit(i, reg_list)) {
             const auto data = ir.ReadMemory32(address, IR::AccType::ATOMIC);
-            ir.SetRegister(static_cast<Reg>(i), data);
+            if (static_cast<Reg>(i) == n) {
+                loaded_base = data;
+            } else {
+                ir.SetRegister(static_cast<Reg>(i), data);
+            }
             address = ir.Add(address, ir.Imm32(4));
         }
     }
 
-    if (write_back) {
-        ir.SetRegister(n, address);
-    }
+    // After the last load: a fault leaves the base as it was
+    ir.SetRegister(n, loaded_base.value_or(address));
     return true;
 }
 
