@@ -91,7 +91,7 @@ protected:
     void* EmitFindStackRange(const EmitConfig& conf);
 
     void Link(const EmittedBlockInfo& block_info);
-    void LinkBlock(CodePtr entry_point, const BlockRelocation& relocation, CodePtr target_ptr);
+    void LinkBlock(CodePtr link, BlockRelocationType type, CodePtr target_ptr);
     /// Adds the code that it changes to written_code
     void RelinkForDescriptor(IR::LocationDescriptor target_descriptor, CodePtr target_ptr);
     /// Makes written_code visible to instruction fetches
@@ -106,19 +106,39 @@ protected:
 
     struct EmittedBlock {
         IR::LocationDescriptor location;
-        EmittedBlockInfo info;
+        CodePtr entry_point;
     };
 
     /// The block that has the emitted code at that address or is the last one before it, null without one
     const EmittedBlock* FindBlock(CodePtr host_pc) const;
 
-    // A IR::LocationDescriptor will have one current CodePtr.
-    // However, there can be multiple other CodePtrs which are older, previously invalidated blocks.
-    tsl::robin_map<IR::LocationDescriptor, CodePtr> block_entries;
-    // In the order of their entry points, as each block comes after the one emitted before it. A deque keeps them where they are.
+    // There are tens of thousands of blocks, so what is kept for each of them is small: the code is given by its offset.
+
+    /// A place in the code that goes to a location
+    struct BlockLink {
+        u32 code_offset;
+        BlockRelocationType type;
+        /// The one before it that goes to the same location
+        u32 previous;
+    };
+    static constexpr u32 no_link = ~u32(0);
+
+    struct Target {
+        /// Zero, where the prelude is, when the location has no block
+        u32 entry_offset = 0;
+        u32 last_link = no_link;
+    };
+
+    u32 GetCodeOffset(CodePtr ptr) const;
+    CodePtr GetCode(u32 code_offset) const;
+
+    // A IR::LocationDescriptor will have one current block.
+    // However, there can be multiple others which are older, previously invalidated blocks. Their links are still here.
+    tsl::robin_map<IR::LocationDescriptor, Target> targets;
+    std::deque<BlockLink> block_links;
+    // In the order of their entry points, as each block comes after the one emitted before it
     std::deque<EmittedBlock> emitted_blocks;
-    // The blocks that link to a location
-    tsl::robin_map<IR::LocationDescriptor, std::vector<const EmittedBlockInfo*>> block_references;
+    tsl::robin_map<CodePtr, FastmemPatchInfo> fastmem_patches;
 
     /// Where the indirect branches go, for the code of the prelude. An entry has the complement of its location, so that the zeros of
     /// new memory are an entry for none.

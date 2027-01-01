@@ -49,14 +49,22 @@ AddressSpace::AddressSpace(size_t code_cache_size, std::function<void()> request
 AddressSpace::~AddressSpace() = default;
 
 CodePtr AddressSpace::Get(IR::LocationDescriptor descriptor) {
-    if (const auto iter = block_entries.find(descriptor); iter != block_entries.end()) {
-        return iter->second;
+    if (const auto iter = targets.find(descriptor); iter != targets.end() && iter->second.entry_offset) {
+        return GetCode(iter->second.entry_offset);
     }
     return nullptr;
 }
 
+u32 AddressSpace::GetCodeOffset(CodePtr ptr) const {
+    return static_cast<u32>(ptr - reinterpret_cast<CodePtr>(mem.ptr()));
+}
+
+CodePtr AddressSpace::GetCode(u32 code_offset) const {
+    return reinterpret_cast<CodePtr>(mem.ptr()) + code_offset;
+}
+
 const AddressSpace::EmittedBlock* AddressSpace::FindBlock(CodePtr host_pc) const {
-    const auto iter = std::upper_bound(emitted_blocks.begin(), emitted_blocks.end(), host_pc, [](CodePtr pc, const EmittedBlock& block) { return pc < block.info.entry_point; });
+    const auto iter = std::upper_bound(emitted_blocks.begin(), emitted_blocks.end(), host_pc, [](CodePtr pc, const EmittedBlock& block) { return pc < block.entry_point; });
     // upper_bound locates the first value greater than host_pc, so the block is the one before
     return iter != emitted_blocks.begin() ? &*std::prev(iter) : nullptr;
 }
@@ -70,7 +78,7 @@ std::optional<IR::LocationDescriptor> AddressSpace::ReverseGetLocation(CodePtr h
 
 CodePtr AddressSpace::ReverseGetEntryPoint(CodePtr host_pc) {
     if (const EmittedBlock* block = FindBlock(host_pc)) {
-        return block->info.entry_point;
+        return block->entry_point;
     }
     return nullptr;
 }
@@ -110,8 +118,7 @@ void AddressSpace::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescri
     UnprotectCodeMemory();
 
     for (const auto& descriptor : descriptors) {
-        const auto iter = block_entries.find(descriptor);
-        if (iter == block_entries.end()) {
+        if (!Get(descriptor)) {
             continue;
         }
 
@@ -122,7 +129,7 @@ void AddressSpace::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescri
             entry = {};
         }
 
-        block_entries.erase(iter);
+        targets[descriptor].entry_offset = 0;
     }
 
     SynchronizeWrittenCode();
@@ -130,9 +137,10 @@ void AddressSpace::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescri
 }
 
 void AddressSpace::ClearCache() {
-    block_entries.clear();
+    targets.clear();
+    block_links.clear();
     emitted_blocks.clear();
-    block_references.clear();
+    fastmem_patches.clear();
     std::fill_n(fast_dispatch_table.get(), fast_dispatch_table_size, FastDispatchEntry{});
     code.set_offset(prelude_info.end_of_prelude);
 }
@@ -153,9 +161,14 @@ CodePtr AddressSpace::Emit(IR::Block block) {
         ProtectCodeMemory();
     };
 
-    const EmittedBlockInfo& block_info = emitted_blocks.emplace_back(EmittedBlock{block.Location(), EmitArm64(code, block, GetEmitConfig(), fastmem_manager)}).info;
+    const EmittedBlockInfo block_info = EmitArm64(code, block, GetEmitConfig(), fastmem_manager);
+    emitted_blocks.push_back({block.Location(), block_info.entry_point});
+    for (const auto& [ptr_offset, patch_info] : block_info.fastmem_patch_info) {
+        fastmem_patches.insert_or_assign(block_info.entry_point + ptr_offset, patch_info);
+    }
 
-    ASSERT(block_entries.insert({block.Location(), block_info.entry_point}).second);
+    ASSERT(!Get(block.Location()));
+    targets[block.Location()].entry_offset = GetCodeOffset(block_info.entry_point);
 
     Link(block_info);
     RelinkForDescriptor(block.Location(), block_info.entry_point);
@@ -464,22 +477,23 @@ void AddressSpace::Link(const EmittedBlockInfo& block_info) {
     }
 
     for (const BlockRelocation& relocation : block_info.block_relocations) {
-        auto& references = block_references[relocation.target];
-        if (references.empty() || references.back() != &block_info) {
-            references.push_back(&block_info);
-        }
-        LinkBlock(block_info.entry_point, relocation, Get(relocation.target));
+        const CodePtr link = block_info.entry_point + relocation.code_offset;
+        LinkBlock(link, relocation.type, Get(relocation.target));
+
+        u32& last_link = targets[relocation.target].last_link;
+        block_links.push_back({GetCodeOffset(link), relocation.type, last_link});
+        last_link = static_cast<u32>(block_links.size() - 1);
     }
 }
 
-void AddressSpace::LinkBlock(CodePtr entry_point, const BlockRelocation& relocation, CodePtr target_ptr) {
+void AddressSpace::LinkBlock(CodePtr link, BlockRelocationType type, CodePtr target_ptr) {
     using namespace oaknut;
     using namespace oaknut::util;
 
     CodeGenerator c{mem.ptr(), mem.ptr()};
-    c.set_xptr(reinterpret_cast<u32*>(entry_point + relocation.code_offset));
+    c.set_xptr(reinterpret_cast<u32*>(link));
 
-    switch (relocation.type) {
+    switch (type) {
     case BlockRelocationType::Branch:
         if (target_ptr) {
             c.B((void*)target_ptr);
@@ -500,18 +514,16 @@ void AddressSpace::LinkBlock(CodePtr entry_point, const BlockRelocation& relocat
 }
 
 void AddressSpace::RelinkForDescriptor(IR::LocationDescriptor target_descriptor, CodePtr target_ptr) {
-    const auto references = block_references.find(target_descriptor);
-    if (references == block_references.end()) {
+    const auto iter = targets.find(target_descriptor);
+    if (iter == targets.end()) {
         return;
     }
 
-    for (const EmittedBlockInfo* block_info : references->second) {
-        for (const BlockRelocation& relocation : block_info->block_relocations) {
-            if (relocation.target == target_descriptor) {
-                LinkBlock(block_info->entry_point, relocation, target_ptr);
-                written_code.emplace_back(block_info->entry_point + relocation.code_offset, max_link_size);
-            }
-        }
+    for (u32 index = iter->second.last_link; index != no_link; index = block_links[index].previous) {
+        const BlockLink& block_link = block_links[index];
+        const CodePtr link = GetCode(block_link.code_offset);
+        LinkBlock(link, block_link.type, target_ptr);
+        written_code.emplace_back(link, max_link_size);
     }
 }
 
@@ -549,15 +561,8 @@ void AddressSpace::SynchronizeWrittenCode() {
 
 FakeCall AddressSpace::FastmemCallback(u64 host_pc) {
     {
-        const auto host_ptr = mcl::bit_cast<CodePtr>(host_pc);
-
-        const EmittedBlock* block = FindBlock(host_ptr);
-        if (!block) {
-            goto fail;
-        }
-
-        const auto patch_entry = block->info.fastmem_patch_info.find(host_ptr - block->info.entry_point);
-        if (patch_entry == block->info.fastmem_patch_info.end()) {
+        const auto patch_entry = fastmem_patches.find(mcl::bit_cast<CodePtr>(host_pc));
+        if (patch_entry == fastmem_patches.end()) {
             goto fail;
         }
 
