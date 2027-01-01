@@ -41,12 +41,12 @@ void EmitA32Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::In
     code.MOV(W1, A32::LocationDescriptor{terminal.next}.PC());
     code.STR(W1, Xstate, offsetof(A32JitState, regs) + sizeof(u32) * 15);
     code.MOV(X2, 1);
-    EmitRelocation(code, ctx, LinkTarget::InterpreterFallback);
-    EmitRelocation(code, ctx, LinkTarget::ReturnToDispatcher);
+    EmitPreludeCall(code, ctx, LinkTarget::InterpreterFallback);
+    EmitPreludeCall(code, ctx, LinkTarget::ReturnToDispatcher);
 }
 
 void EmitA32Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::ReturnToDispatch, IR::LocationDescriptor, bool) {
-    EmitRelocation(code, ctx, LinkTarget::ReturnToDispatcher);
+    EmitPreludeCall(code, ctx, LinkTarget::ReturnToDispatcher);
 }
 
 static void EmitSetUpperLocationDescriptor(oaknut::CodeGenerator& code, EmitContext& ctx, IR::LocationDescriptor new_location, IR::LocationDescriptor old_location) {
@@ -86,7 +86,7 @@ void EmitA32Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Li
     code.l(fail);
     code.MOV(Wscratch0, A32::LocationDescriptor{terminal.next}.PC());
     code.STR(Wscratch0, Xstate, offsetof(A32JitState, regs) + sizeof(u32) * 15);
-    EmitRelocation(code, ctx, LinkTarget::ReturnToDispatcher);
+    EmitPreludeCall(code, ctx, LinkTarget::ReturnToDispatcher);
 }
 
 void EmitA32Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::LinkBlockFast terminal, IR::LocationDescriptor initial_location, bool is_single_step) {
@@ -98,7 +98,7 @@ void EmitA32Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Li
 
     code.MOV(Wscratch0, A32::LocationDescriptor{terminal.next}.PC());
     code.STR(Wscratch0, Xstate, offsetof(A32JitState, regs) + sizeof(u32) * 15);
-    EmitRelocation(code, ctx, LinkTarget::ReturnToDispatcher);
+    EmitPreludeCall(code, ctx, LinkTarget::ReturnToDispatcher);
 }
 
 // Outputs X0 = the location of the state
@@ -134,11 +134,11 @@ void EmitA32Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Po
 void EmitA32Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::FastDispatchHint, IR::LocationDescriptor, bool is_single_step) {
     if (ctx.conf.HasOptimization(OptimizationFlag::FastDispatch) && !is_single_step) {
         EmitLocationOfState(code);
-        EmitRelocation(code, ctx, LinkTarget::FastDispatch);
+        EmitPreludeCall(code, ctx, LinkTarget::FastDispatch);
         return;
     }
 
-    EmitRelocation(code, ctx, LinkTarget::ReturnToDispatcher);
+    EmitPreludeCall(code, ctx, LinkTarget::ReturnToDispatcher);
 }
 
 void EmitA32Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::If terminal, IR::LocationDescriptor initial_location, bool is_single_step) {
@@ -163,7 +163,7 @@ void EmitA32Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Ch
     code.CBNZ(Wscratch0, fail);
     EmitA32Terminal(code, ctx, terminal.else_, initial_location, is_single_step);
     code.l(fail);
-    EmitRelocation(code, ctx, LinkTarget::ReturnToDispatcher);
+    EmitPreludeCall(code, ctx, LinkTarget::ReturnToDispatcher);
 }
 
 void EmitA32Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Terminal terminal, IR::LocationDescriptor initial_location, bool is_single_step) {
@@ -194,7 +194,7 @@ void EmitA32CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::
     code.MOV(Wscratch0, current_location.PC());
     code.STR(Wscratch0, Xstate, offsetof(A32JitState, regs) + sizeof(u32) * 15);
     ctx.fpsr.EmitLeaveAfterCall();
-    EmitRelocation(code, ctx, LinkTarget::ReturnFromRunCode);
+    EmitPreludeCall(code, ctx, LinkTarget::ReturnFromRunCode);
 }
 
 void EmitA32StoreAccessLocation(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
@@ -640,16 +640,16 @@ void EmitIR<IR::Opcode::A32CallSupervisor>(oaknut::CodeGenerator& code, EmitCont
     if (ctx.conf.enable_cycle_counting) {
         code.LDR(X1, SP, offsetof(StackLayout, cycles_to_run));
         code.SUB(X1, X1, Xticks);
-        EmitRelocation(code, ctx, LinkTarget::AddTicks);
+        EmitPreludeCall(code, ctx, LinkTarget::AddTicks);
     }
 
     code.MOV(W1, args[0].GetImmediateU32());
-    EmitRelocation(code, ctx, LinkTarget::CallSVC);
+    EmitPreludeCall(code, ctx, LinkTarget::CallSVC);
     // The kernel would have to execute ERET to get here, which would clear exclusive state.
     code.STR(WZR, Xstate, offsetof(A32JitState, exclusive_state));
 
     if (ctx.conf.enable_cycle_counting) {
-        EmitRelocation(code, ctx, LinkTarget::GetTicksRemaining);
+        EmitPreludeCall(code, ctx, LinkTarget::GetTicksRemaining);
         code.STR(X0, SP, offsetof(StackLayout, cycles_to_run));
         code.MOV(Xticks, X0);
     }
@@ -663,15 +663,15 @@ void EmitIR<IR::Opcode::A32ExceptionRaised>(oaknut::CodeGenerator& code, EmitCon
     if (ctx.conf.enable_cycle_counting) {
         code.LDR(X1, SP, offsetof(StackLayout, cycles_to_run));
         code.SUB(X1, X1, Xticks);
-        EmitRelocation(code, ctx, LinkTarget::AddTicks);
+        EmitPreludeCall(code, ctx, LinkTarget::AddTicks);
     }
 
     code.MOV(W1, args[0].GetImmediateU32());
     code.MOV(W2, args[1].GetImmediateU32());
-    EmitRelocation(code, ctx, LinkTarget::ExceptionRaised);
+    EmitPreludeCall(code, ctx, LinkTarget::ExceptionRaised);
 
     if (ctx.conf.enable_cycle_counting) {
-        EmitRelocation(code, ctx, LinkTarget::GetTicksRemaining);
+        EmitPreludeCall(code, ctx, LinkTarget::GetTicksRemaining);
         code.STR(X0, SP, offsetof(StackLayout, cycles_to_run));
         code.MOV(Xticks, X0);
     }
@@ -694,7 +694,7 @@ void EmitIR<IR::Opcode::A32InstructionSynchronizationBarrier>(oaknut::CodeGenera
     }
 
     ctx.reg_alloc.PrepareForCall();
-    EmitRelocation(code, ctx, LinkTarget::InstructionSynchronizationBarrierRaised);
+    EmitPreludeCall(code, ctx, LinkTarget::InstructionSynchronizationBarrierRaised);
 }
 
 template<>

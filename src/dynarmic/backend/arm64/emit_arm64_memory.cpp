@@ -5,6 +5,7 @@
 
 #include "dynarmic/backend/arm64/emit_arm64_memory.h"
 
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -155,7 +156,7 @@ void CallbackOnlyEmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx, I
     const bool ordered = IsOrdered(args[2].GetImmediateAccType());
 
     ctx.conf.emit_store_access_location(code, ctx, inst);
-    EmitRelocation(code, ctx, ReadMemoryLinkTarget(bitsize));
+    EmitPreludeCall(code, ctx, ReadMemoryLinkTarget(bitsize));
     if (ordered) {
         code.DMB(oaknut::BarrierOp::ISH);
     }
@@ -181,7 +182,7 @@ void CallbackOnlyEmitExclusiveReadMemory(oaknut::CodeGenerator& code, EmitContex
     ctx.conf.emit_store_access_location(code, ctx, inst);
     code.MOV(Wscratch0, 1);
     code.STRB(Wscratch0, Xstate, ctx.conf.state_exclusive_state_offset);
-    EmitRelocation(code, ctx, ExclusiveReadMemoryLinkTarget(bitsize));
+    EmitPreludeCall(code, ctx, ExclusiveReadMemoryLinkTarget(bitsize));
     if (ordered) {
         code.DMB(oaknut::BarrierOp::ISH);
     }
@@ -208,7 +209,7 @@ void CallbackOnlyEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, 
         code.DMB(oaknut::BarrierOp::ISH);
     }
     ctx.conf.emit_store_access_location(code, ctx, inst);
-    EmitRelocation(code, ctx, WriteMemoryLinkTarget(bitsize));
+    EmitPreludeCall(code, ctx, WriteMemoryLinkTarget(bitsize));
     if (ordered) {
         code.DMB(oaknut::BarrierOp::ISH);
     }
@@ -234,7 +235,7 @@ void CallbackOnlyEmitExclusiveWriteMemory(oaknut::CodeGenerator& code, EmitConte
     code.LDRB(Wscratch0, Xstate, ctx.conf.state_exclusive_state_offset);
     code.CBZ(Wscratch0, end);
     code.STRB(WZR, Xstate, ctx.conf.state_exclusive_state_offset);
-    EmitRelocation(code, ctx, ExclusiveWriteMemoryLinkTarget(bitsize));
+    EmitPreludeCall(code, ctx, ExclusiveWriteMemoryLinkTarget(bitsize));
     if (ordered) {
         code.DMB(oaknut::BarrierOp::ISH);
     }
@@ -244,44 +245,37 @@ void CallbackOnlyEmitExclusiveWriteMemory(oaknut::CodeGenerator& code, EmitConte
     ctx.reg_alloc.DefineAsRegister(inst, X0);
 }
 
+/// Where the slow path of an access starts, where the fast path ends, and where it has the address in the host when that of a stack is
+/// looked for first. They are in one object, as there is one for each access.
+struct AccessLabels {
+    oaknut::Label fallback, end, hit;
+};
+
 constexpr size_t page_bits = 12;
 constexpr size_t page_size = 1 << page_bits;
 constexpr size_t page_mask = (1 << page_bits) - 1;
 
-// Clobbers Xscratch
+// Outputs Xoffset = the offset in the page, when it returns true
 // Trashes NZCV
 template<size_t bitsize>
-void EmitDetectMisalignedVAddr(oaknut::CodeGenerator& code, const EmitConfig& conf, oaknut::XReg Xaddr, oaknut::Label& fallback, size_t bytes, oaknut::XReg Xscratch) {
+bool EmitDetectMisalignedVAddr(oaknut::CodeGenerator& code, const EmitConfig& conf, oaknut::XReg Xaddr, oaknut::XReg Xoffset, oaknut::Label& fallback, size_t bytes) {
     static_assert(bitsize == 8 || bitsize == 16 || bitsize == 32 || bitsize == 64 || bitsize == 128);
 
     if (bitsize == 8 || (conf.detect_misaligned_access_via_page_table & bitsize) == 0) {
-        return;
+        return false;
     }
 
     if (!conf.only_detect_misalignment_via_page_table_on_page_boundary) {
-        const u64 align_mask = []() -> u64 {
-            switch (bitsize) {
-            case 16:
-                return 0b1;
-            case 32:
-                return 0b11;
-            case 64:
-                return 0b111;
-            case 128:
-                return 0b1111;
-            default:
-                UNREACHABLE();
-            }
-        }();
-
-        code.TST(Xaddr, align_mask);
+        code.TST(Xaddr, bitsize / 8 - 1);
         code.B(NE, fallback);
-    } else {
-        // If (addr & page_mask) > page_size - bytes, use fallback.
-        code.AND(Xscratch, Xaddr, page_mask);
-        code.CMP(Xscratch, page_size - bytes);
-        code.B(HI, fallback);
+        return false;
     }
+
+    // If (addr & page_mask) > page_size - bytes, use fallback.
+    code.AND(Xoffset, Xaddr, page_mask);
+    code.CMP(Xoffset, page_size - bytes);
+    code.B(HI, fallback);
+    return true;
 }
 
 // The bytes are those of a group of accesses of this size
@@ -294,7 +288,7 @@ std::pair<oaknut::XReg, oaknut::XReg> InlinePageTableEmitVAddrLookup(oaknut::Cod
     const size_t valid_page_index_bits = conf.page_table_address_space_bits - page_bits;
     const size_t unused_top_bits = 64 - conf.page_table_address_space_bits;
 
-    EmitDetectMisalignedVAddr<bitsize>(code, conf, Xaddr, fallback, bytes, Xbase);
+    const bool has_offset = EmitDetectMisalignedVAddr<bitsize>(code, conf, Xaddr, Xoffset, fallback, bytes);
 
     if (conf.silently_mirror_page_table || unused_top_bits == 0) {
         code.UBFX(Xbase, Xaddr, page_bits, valid_page_index_bits);
@@ -320,7 +314,9 @@ std::pair<oaknut::XReg, oaknut::XReg> InlinePageTableEmitVAddrLookup(oaknut::Cod
     if (conf.absolute_offset_page_table) {
         return std::make_pair(Xbase, Xaddr);
     }
-    code.AND(Xoffset, Xaddr, page_mask);
+    if (!has_offset) {
+        code.AND(Xoffset, Xaddr, page_mask);
+    }
     return std::make_pair(Xbase, Xoffset);
 }
 
@@ -472,37 +468,34 @@ bool IsStackAddress(const IR::Value& address, int max_depth = 4) {
 }
 
 // Calls emit_access with the registers that have the address in the host as their sum, of which the first one is not Xscratch1.
-// Goes to fallback when that address is not known. The code there has to start with EmitFindStack for the label that this returns.
+// Goes to the fallback when that address is not known. The code there has to start with EmitFindStack.
 template<size_t bitsize, typename AccessFn>
-SharedLabel InlinePageTableEmitAccess(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, oaknut::XReg Xaddr, size_t bytes, const SharedLabel& fallback, AccessFn emit_access) {
+void InlinePageTableEmitAccess(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst, oaknut::XReg Xaddr, size_t bytes, AccessLabels& labels, AccessFn emit_access) {
     const bool write = inst->IsMemoryWrite();
     const bool detects_misalignment = ctx.conf.detect_misaligned_access_via_page_table != 0 && !ctx.conf.only_detect_misalignment_via_page_table_on_page_boundary;
     const bool ordered = IsOrdered(inst->GetArg(write ? 3 : 2).GetAccType());
 
     if (ordered || detects_misalignment || ctx.conf.absolute_offset_page_table || !IsStackAddress(inst->GetArg(1))) {
-        const auto [Xbase, Xoffset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx.conf, Xaddr, *fallback, write, bytes);
+        const auto [Xbase, Xoffset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx.conf, Xaddr, labels.fallback, write, bytes);
         emit_access(Xbase, Xoffset);
-        return nullptr;
+        return;
     }
 
     static_assert(max_accesses_of_group * 16 <= max_stack_access_size);
 
-    SharedLabel hit = GenSharedLabel();
-
     code.SUB(Xscratch0, Xaddr, Xstackstart);
     code.CMP(Xscratch0, Xstacklimit);
-    code.B(HS, *fallback);
-    code.l(*hit);
+    code.B(HS, labels.fallback);
+    code.l(labels.hit);
     emit_access(Xstackhost, Xscratch0);
-    return hit;
 }
 
 // For an access that may have missed the range of the stack only because another one is the current one
-void EmitFindStack(oaknut::CodeGenerator& code, EmitContext& ctx, oaknut::XReg Xaddr, const SharedLabel& hit) {
-    if (hit) {
+void EmitFindStack(oaknut::CodeGenerator& code, EmitContext& ctx, oaknut::XReg Xaddr, AccessLabels& labels) {
+    if (labels.hit.is_bound()) {
         code.MOV(Xscratch0, Xaddr);
-        EmitRelocation(code, ctx, LinkTarget::FindStackRange);
-        code.B(LO, *hit);
+        EmitPreludeCall(code, ctx, LinkTarget::FindStackRange);
+        code.B(LO, labels.hit);
     }
 }
 
@@ -554,9 +547,9 @@ void InlinePageTableEmitReadMemoryTo(oaknut::CodeGenerator& code, EmitContext& c
     ctx.reg_alloc.SpillFlags();
     RegAlloc::Realize(Xaddr, Rvalue);
 
-    SharedLabel fallback = GenSharedLabel(), end = GenSharedLabel();
+    const auto labels = std::make_shared<AccessLabels>();
 
-    const SharedLabel hit = InlinePageTableEmitAccess<bitsize>(code, ctx, inst, *Xaddr, bitsize / 8, fallback, [&code, Rvalue = *Rvalue, ordered](oaknut::XReg Xbase, oaknut::XReg Xoffset) {
+    InlinePageTableEmitAccess<bitsize>(code, ctx, inst, *Xaddr, bitsize / 8, *labels, [&code, Rvalue = *Rvalue, ordered](oaknut::XReg Xbase, oaknut::XReg Xoffset) {
         if constexpr (bitsize != 128 && std::is_base_of_v<oaknut::VReg, RegisterT>) {
             ASSERT(!ordered);
             code.LDR(Rvalue, Xbase, Xoffset, oaknut::IndexExt::LSL);
@@ -565,21 +558,21 @@ void InlinePageTableEmitReadMemoryTo(oaknut::CodeGenerator& code, EmitContext& c
         }
     });
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end, hit] {
-        code.l(*fallback);
-        EmitFindStack(code, ctx, Xaddr, hit);
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, labels] {
+        code.l(labels->fallback);
+        EmitFindStack(code, ctx, Xaddr, *labels);
         EmitWrappedCalls(code, ctx, inst, fp_status, [&] {
             code.MOV(Xscratch0, Xaddr);
-            EmitRelocation(code, ctx, WrappedReadMemoryLinkTarget(bitsize));
+            EmitPreludeCall(code, ctx, WrappedReadMemoryLinkTarget(bitsize));
             if (ordered) {
                 code.DMB(oaknut::BarrierOp::ISH);
             }
             EmitMoveFromHost<bitsize>(code, Rvalue);
         });
-        code.B(*end);
+        code.B(labels->end);
     });
 
-    code.l(*end);
+    code.l(labels->end);
 }
 
 template<size_t bitsize>
@@ -605,9 +598,9 @@ void InlinePageTableEmitWriteMemoryFrom(oaknut::CodeGenerator& code, EmitContext
     ctx.reg_alloc.SpillFlags();
     RegAlloc::Realize(Xaddr, Rvalue);
 
-    SharedLabel fallback = GenSharedLabel(), end = GenSharedLabel();
+    const auto labels = std::make_shared<AccessLabels>();
 
-    const SharedLabel hit = InlinePageTableEmitAccess<bitsize>(code, ctx, inst, *Xaddr, bitsize / 8, fallback, [&code, Rvalue = *Rvalue, ordered](oaknut::XReg Xbase, oaknut::XReg Xoffset) {
+    InlinePageTableEmitAccess<bitsize>(code, ctx, inst, *Xaddr, bitsize / 8, *labels, [&code, Rvalue = *Rvalue, ordered](oaknut::XReg Xbase, oaknut::XReg Xoffset) {
         if constexpr (bitsize != 128 && std::is_base_of_v<oaknut::VReg, RegisterT>) {
             ASSERT(!ordered);
             code.STR(Rvalue, Xbase, Xoffset, oaknut::IndexExt::LSL);
@@ -616,24 +609,24 @@ void InlinePageTableEmitWriteMemoryFrom(oaknut::CodeGenerator& code, EmitContext
         }
     });
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end, hit] {
-        code.l(*fallback);
-        EmitFindStack(code, ctx, Xaddr, hit);
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, labels] {
+        code.l(labels->fallback);
+        EmitFindStack(code, ctx, Xaddr, *labels);
         EmitWrappedCalls(code, ctx, inst, fp_status, [&] {
             code.MOV(Xscratch0, Xaddr);
             EmitMoveToHost<bitsize>(code, Rvalue);
             if (ordered) {
                 code.DMB(oaknut::BarrierOp::ISH);
             }
-            EmitRelocation(code, ctx, WrappedWriteMemoryLinkTarget(bitsize));
+            EmitPreludeCall(code, ctx, WrappedWriteMemoryLinkTarget(bitsize));
             if (ordered) {
                 code.DMB(oaknut::BarrierOp::ISH);
             }
         });
-        code.B(*end);
+        code.B(labels->end);
     });
 
-    code.l(*end);
+    code.l(labels->end);
 }
 
 template<size_t bitsize>
@@ -690,29 +683,29 @@ void InlinePageTableEmitReadGroup(oaknut::CodeGenerator& code, EmitContext& ctx,
         registers.push_back(*value);
     }
 
-    SharedLabel fallback = GenSharedLabel(), end = GenSharedLabel();
+    const auto labels = std::make_shared<AccessLabels>();
 
-    const SharedLabel hit = InlinePageTableEmitAccess<bitsize>(code, ctx, inst, *Xaddr, registers.size() * size, fallback, [&code, registers](oaknut::XReg Xbase, oaknut::XReg Xoffset) {
+    InlinePageTableEmitAccess<bitsize>(code, ctx, inst, *Xaddr, registers.size() * size, *labels, [&code, registers](oaknut::XReg Xbase, oaknut::XReg Xoffset) {
         EmitGroup(
             code, Xbase, Xoffset, registers.size(), size,
             [&](size_t i, size_t offset) { code.LDP(registers[i], registers[i + 1], Xscratch0, offset); },
             [&](size_t i, size_t offset) { code.LDR(registers[i], Xscratch0, offset); });
     });
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, registers, fallback, end, hit] {
-        code.l(*fallback);
-        EmitFindStack(code, ctx, Xaddr, hit);
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, registers, labels] {
+        code.l(labels->fallback);
+        EmitFindStack(code, ctx, Xaddr, *labels);
         EmitWrappedCalls(code, ctx, inst, fp_status, [&] {
             for (size_t i = 0; i < registers.size(); i++) {
                 EmitGroupAddress(code, ctx, Xscratch0, Xaddr, i * size);
-                EmitRelocation(code, ctx, WrappedReadMemoryLinkTarget(bitsize));
+                EmitPreludeCall(code, ctx, WrappedReadMemoryLinkTarget(bitsize));
                 EmitMoveFromHost<bitsize>(code, registers[i]);
             }
         });
-        code.B(*end);
+        code.B(labels->end);
     });
 
-    code.l(*end);
+    code.l(labels->end);
 }
 
 template<size_t bitsize>
@@ -747,29 +740,29 @@ void InlinePageTableEmitWriteGroup(oaknut::CodeGenerator& code, EmitContext& ctx
         registers.push_back(*value);
     }
 
-    SharedLabel fallback = GenSharedLabel(), end = GenSharedLabel();
+    const auto labels = std::make_shared<AccessLabels>();
 
-    const SharedLabel hit = InlinePageTableEmitAccess<bitsize>(code, ctx, group.front(), *Xaddr, registers.size() * size, fallback, [&code, registers](oaknut::XReg Xbase, oaknut::XReg Xoffset) {
+    InlinePageTableEmitAccess<bitsize>(code, ctx, group.front(), *Xaddr, registers.size() * size, *labels, [&code, registers](oaknut::XReg Xbase, oaknut::XReg Xoffset) {
         EmitGroup(
             code, Xbase, Xoffset, registers.size(), size,
             [&](size_t i, size_t offset) { code.STP(registers[i], registers[i + 1], Xscratch0, offset); },
             [&](size_t i, size_t offset) { code.STR(registers[i], Xscratch0, offset); });
     });
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, registers, fallback, end, hit] {
-        code.l(*fallback);
-        EmitFindStack(code, ctx, Xaddr, hit);
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, registers, labels] {
+        code.l(labels->fallback);
+        EmitFindStack(code, ctx, Xaddr, *labels);
         EmitWrappedCalls(code, ctx, inst, fp_status, [&] {
             for (size_t i = 0; i < registers.size(); i++) {
                 EmitGroupAddress(code, ctx, Xscratch0, Xaddr, i * size);
                 EmitMoveToHost<bitsize>(code, registers[i]);
-                EmitRelocation(code, ctx, WrappedWriteMemoryLinkTarget(bitsize));
+                EmitPreludeCall(code, ctx, WrappedWriteMemoryLinkTarget(bitsize));
             }
         });
-        code.B(*end);
+        code.B(labels->end);
     });
 
-    code.l(*end);
+    code.l(labels->end);
 }
 
 template<size_t bitsize>
@@ -823,26 +816,26 @@ void InlinePageTableEmitExclusiveReadMemory(oaknut::CodeGenerator& code, EmitCon
     ctx.reg_alloc.SpillFlags();
     RegAlloc::Realize(Xaddr, Rvalue);
 
-    SharedLabel fallback = GenSharedLabel(), end = GenSharedLabel();
+    const auto labels = std::make_shared<AccessLabels>();
 
-    const auto [Xbase, Xoffset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx.conf, Xaddr, *fallback, false);
+    const auto [Xbase, Xoffset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx.conf, Xaddr, labels->fallback, false);
     EmitMemoryLdr<bitsize>(code, Rvalue->index(), Xbase, Xoffset, ordered);
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end] {
-        code.l(*fallback);
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, labels] {
+        code.l(labels->fallback);
         code.STRB(WZR, Xstate, ctx.conf.state_exclusive_state_offset);  // a read that aborts marks nothing
         EmitWrappedCalls(code, ctx, inst, fp_status, [&] {
             code.MOV(Xscratch0, Xaddr);
-            EmitRelocation(code, ctx, WrappedReadMemoryLinkTarget(bitsize));
+            EmitPreludeCall(code, ctx, WrappedReadMemoryLinkTarget(bitsize));
             if (ordered) {
                 code.DMB(oaknut::BarrierOp::ISH);
             }
             EmitMoveFromHost<bitsize>(code, Rvalue);
         });
-        code.B(*end);
+        code.B(labels->end);
     });
 
-    code.l(*end);
+    code.l(labels->end);
 
     code.MOVP2R(Xscratch0, ctx.conf.exclusive_address);
     EmitMonitorAddress(code, ctx, Xaddr);
@@ -902,47 +895,47 @@ void InlinePageTableEmitExclusiveWriteMemory(oaknut::CodeGenerator& code, EmitCo
     ctx.reg_alloc.SpillFlags();
     RegAlloc::Realize(Xaddr, Rvalue, Wstatus);
 
-    SharedLabel fallback = GenSharedLabel(), end = GenSharedLabel();
+    const auto labels = std::make_shared<AccessLabels>();
 
     code.LDRB(Wscratch0, Xstate, ctx.conf.state_exclusive_state_offset);
     code.MOV(Wstatus, 1);
-    code.CBZ(Wscratch0, *end);
+    code.CBZ(Wscratch0, labels->end);
     code.STRB(WZR, Xstate, ctx.conf.state_exclusive_state_offset);
     code.MOVP2R(Xscratch0, ctx.conf.exclusive_address);
     code.LDR(Xscratch0, Xscratch0);
     EmitMonitorAddress(code, ctx, Xaddr);
     code.CMP(Xscratch0, Xscratch1);
-    code.B(NE, *end);
+    code.B(NE, labels->end);
 
-    const auto [Xread, Xread_offset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx.conf, Xaddr, *fallback, false);
+    const auto [Xread, Xread_offset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx.conf, Xaddr, labels->fallback, false);
     SharedLabel different = GenSharedLabel();
     EmitCompareExclusiveValue<bitsize>(code, ctx, Xread, Xread_offset, Wstatus->toX(), *different);
-    const auto [Xbase, Xoffset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx.conf, Xaddr, *fallback, true);
+    const auto [Xbase, Xoffset] = InlinePageTableEmitVAddrLookup<bitsize>(code, ctx.conf, Xaddr, labels->fallback, true);
     EmitMemoryStr<bitsize>(code, Rvalue->index(), Xbase, Xoffset, ordered);
     code.MOV(Wstatus, WZR);
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, Wstatus = *Wstatus, ordered, fallback, different, end] {
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, Wstatus = *Wstatus, ordered, labels, different] {
         code.l(*different);
         code.MOV(Wstatus, 1);
-        code.B(*end);
+        code.B(labels->end);
 
-        code.l(*fallback);
+        code.l(labels->fallback);
         EmitWrappedCalls(code, ctx, inst, fp_status, [&] {
             code.MOV(Xscratch0, Xaddr);
             EmitMoveToHost<bitsize>(code, Rvalue);
             if (ordered) {
                 code.DMB(oaknut::BarrierOp::ISH);
             }
-            EmitRelocation(code, ctx, WrappedExclusiveWriteMemoryLinkTarget(bitsize));
+            EmitPreludeCall(code, ctx, WrappedExclusiveWriteMemoryLinkTarget(bitsize));
             if (ordered) {
                 code.DMB(oaknut::BarrierOp::ISH);
             }
             code.MOV(Wstatus, Wscratch0);
         });
-        code.B(*end);
+        code.B(labels->end);
     });
 
-    code.l(*end);
+    code.l(labels->end);
 }
 
 std::optional<DoNotFastmemMarker> ShouldFastmem(EmitContext& ctx, IR::Inst* inst) {
@@ -965,7 +958,7 @@ inline bool ShouldExt32(EmitContext& ctx) {
 // Address to read/write = [ret0 + ret1], ret0 is always Xfastmem and ret1 is either Xaddr or Xscratch0
 // Trashes NZCV
 template<size_t bitsize>
-std::pair<oaknut::XReg, oaknut::XReg> FastmemEmitVAddrLookup(oaknut::CodeGenerator& code, EmitContext& ctx, oaknut::XReg Xaddr, const SharedLabel& fallback) {
+std::pair<oaknut::XReg, oaknut::XReg> FastmemEmitVAddrLookup(oaknut::CodeGenerator& code, EmitContext& ctx, oaknut::XReg Xaddr, oaknut::Label& fallback) {
     if (ctx.conf.fastmem_address_space_bits == 64 || ShouldExt32(ctx)) {
         return std::make_pair(Xfastmem, Xaddr);
     }
@@ -976,7 +969,7 @@ std::pair<oaknut::XReg, oaknut::XReg> FastmemEmitVAddrLookup(oaknut::CodeGenerat
     }
 
     code.LSR(Xscratch0, Xaddr, ctx.conf.fastmem_address_space_bits);
-    code.CBNZ(Xscratch0, *fallback);
+    code.CBNZ(Xscratch0, fallback);
     return std::make_pair(Xfastmem, Xaddr);
 }
 
@@ -995,12 +988,12 @@ void FastmemEmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::In
     ctx.reg_alloc.SpillFlags();
     RegAlloc::Realize(Xaddr, Rvalue);
 
-    SharedLabel fallback = GenSharedLabel(), end = GenSharedLabel();
+    const auto labels = std::make_shared<AccessLabels>();
 
-    const auto [Xbase, Xoffset] = FastmemEmitVAddrLookup<bitsize>(code, ctx, Xaddr, fallback);
+    const auto [Xbase, Xoffset] = FastmemEmitVAddrLookup<bitsize>(code, ctx, Xaddr, labels->fallback);
     const auto fastmem_location = EmitMemoryLdr<bitsize>(code, Rvalue->index(), Xbase, Xoffset, ordered, ShouldExt32(ctx));
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, marker, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end, fastmem_location] {
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, marker, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, labels, fastmem_location] {
         ctx.ebi.fastmem_patch_info.emplace(
             fastmem_location - ctx.ebi.entry_point,
             FastmemPatchInfo{
@@ -1011,19 +1004,19 @@ void FastmemEmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::In
                 .recompile = ctx.conf.recompile_on_fastmem_failure,
             });
 
-        code.l(*fallback);
+        code.l(labels->fallback);
         EmitWrappedCalls(code, ctx, inst, fp_status, [&] {
             code.MOV(Xscratch0, Xaddr);
-            EmitRelocation(code, ctx, WrappedReadMemoryLinkTarget(bitsize));
+            EmitPreludeCall(code, ctx, WrappedReadMemoryLinkTarget(bitsize));
             if (ordered) {
                 code.DMB(oaknut::BarrierOp::ISH);
             }
             EmitMoveFromHost<bitsize>(code, Rvalue);
         });
-        code.B(*end);
+        code.B(labels->end);
     });
 
-    code.l(*end);
+    code.l(labels->end);
 }
 
 template<size_t bitsize>
@@ -1041,12 +1034,12 @@ void FastmemEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::I
     ctx.reg_alloc.SpillFlags();
     RegAlloc::Realize(Xaddr, Rvalue);
 
-    SharedLabel fallback = GenSharedLabel(), end = GenSharedLabel();
+    const auto labels = std::make_shared<AccessLabels>();
 
-    const auto [Xbase, Xoffset] = FastmemEmitVAddrLookup<bitsize>(code, ctx, Xaddr, fallback);
+    const auto [Xbase, Xoffset] = FastmemEmitVAddrLookup<bitsize>(code, ctx, Xaddr, labels->fallback);
     const auto fastmem_location = EmitMemoryStr<bitsize>(code, Rvalue->index(), Xbase, Xoffset, ordered, ShouldExt32(ctx));
 
-    ctx.deferred_emits.emplace_back([&code, &ctx, inst, marker, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, fallback, end, fastmem_location] {
+    ctx.deferred_emits.emplace_back([&code, &ctx, inst, marker, fp_status = ctx.fpsr.GetStatus(), Xaddr = *Xaddr, Rvalue = *Rvalue, ordered, labels, fastmem_location] {
         ctx.ebi.fastmem_patch_info.emplace(
             fastmem_location - ctx.ebi.entry_point,
             FastmemPatchInfo{
@@ -1057,22 +1050,22 @@ void FastmemEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::I
                 .recompile = ctx.conf.recompile_on_fastmem_failure,
             });
 
-        code.l(*fallback);
+        code.l(labels->fallback);
         EmitWrappedCalls(code, ctx, inst, fp_status, [&] {
             code.MOV(Xscratch0, Xaddr);
             EmitMoveToHost<bitsize>(code, Rvalue);
             if (ordered) {
                 code.DMB(oaknut::BarrierOp::ISH);
             }
-            EmitRelocation(code, ctx, WrappedWriteMemoryLinkTarget(bitsize));
+            EmitPreludeCall(code, ctx, WrappedWriteMemoryLinkTarget(bitsize));
             if (ordered) {
                 code.DMB(oaknut::BarrierOp::ISH);
             }
         });
-        code.B(*end);
+        code.B(labels->end);
     });
 
-    code.l(*end);
+    code.l(labels->end);
 }
 
 // Calls the function for the address in Xscratch0 and the value in Xscratch1 or Q0. What it returns is in Xscratch0 or stays in Q0.

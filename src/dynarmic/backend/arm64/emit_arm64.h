@@ -91,9 +91,14 @@ enum class LinkTarget {
     GetTicksRemaining,
 };
 
-struct Relocation {
-    std::ptrdiff_t code_offset;
-    LinkTarget target;
+/// The code of the prelude, null for what it does not have
+class PreludeFunctions final {
+public:
+    void*& operator[](LinkTarget target) { return functions[static_cast<size_t>(target)]; }
+    void* operator[](LinkTarget target) const { return functions[static_cast<size_t>(target)]; }
+
+private:
+    std::array<void*, static_cast<size_t>(LinkTarget::GetTicksRemaining) + 1> functions{};
 };
 
 enum class BlockRelocationType {
@@ -110,12 +115,13 @@ struct BlockRelocation {
 struct EmittedBlockInfo {
     CodePtr entry_point;
     size_t size;
-    std::vector<Relocation> relocations;
     std::vector<BlockRelocation> block_relocations;
     tsl::robin_map<std::ptrdiff_t, FastmemPatchInfo> fastmem_patch_info;
 };
 
 struct EmitConfig {
+    const PreludeFunctions& prelude_functions;
+
     OptimizationFlag optimizations;
     bool HasOptimization(OptimizationFlag f) const { return (f & optimizations) != no_optimizations; }
 
@@ -191,7 +197,8 @@ template<IR::Opcode op>
 void EmitIR(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);
 /// Has the flags of the state in the host. Clobbers Xscratch0 when they are not there.
 void EmitLoadStateFlags(oaknut::CodeGenerator& code, EmitContext& ctx);
-void EmitRelocation(oaknut::CodeGenerator& code, EmitContext& ctx, LinkTarget link_target);
+/// Calls the function of the prelude, or goes to it when it does not return
+void EmitPreludeCall(oaknut::CodeGenerator& code, EmitContext& ctx, LinkTarget link_target);
 void EmitBlockLinkRelocation(oaknut::CodeGenerator& code, EmitContext& ctx, const IR::LocationDescriptor& descriptor, BlockRelocationType type);
 oaknut::Label EmitA32Cond(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Cond cond);
 oaknut::Label EmitA64Cond(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Cond cond);

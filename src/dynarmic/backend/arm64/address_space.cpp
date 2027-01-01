@@ -100,11 +100,11 @@ bool AddressSpace::IsFull() {
 CodePtr AddressSpace::GetNext(IR::LocationDescriptor descriptor) {
     if (IsFull()) {
         request_clear();
-        return reinterpret_cast<CodePtr>(prelude_info.return_from_run_code);
+        return reinterpret_cast<CodePtr>(prelude_functions[LinkTarget::ReturnFromRunCode]);
     }
     const CodePtr next = translation_failure.Catch([&] { return GetOrEmit(descriptor); });
     if (!next) {
-        return reinterpret_cast<CodePtr>(prelude_info.return_from_run_code);
+        return reinterpret_cast<CodePtr>(prelude_functions[LinkTarget::ReturnFromRunCode]);
     }
     GetFastDispatchEntry(descriptor) = {~descriptor.Value(), next};
     return next;
@@ -162,7 +162,7 @@ CodePtr AddressSpace::Emit(IR::Block block) {
         ProtectCodeMemory();
     };
 
-    const EmittedBlockInfo block_info = EmitArm64(code, block, GetEmitConfig(), fastmem_manager);
+    const EmittedBlockInfo block_info = EmitArm64(code, block, *emit_conf, fastmem_manager);
     emitted_blocks.push_back({block.Location(), block_info.entry_point});
     for (const auto& [ptr_offset, patch_info] : block_info.fastmem_patch_info) {
         fastmem_patches.insert_or_assign(block_info.entry_point + ptr_offset, patch_info);
@@ -183,19 +183,21 @@ CodePtr AddressSpace::Emit(IR::Block block) {
     return block_info.entry_point;
 }
 
-void AddressSpace::EmitWrappedAccesses(const EmitConfig& conf, oaknut::Label& return_from_run_code) {
-    prelude_info.wrapped_read_memory_8 = EmitWrappedReadMemory<8>(code, conf, prelude_info.read_memory_8, return_from_run_code);
-    prelude_info.wrapped_read_memory_16 = EmitWrappedReadMemory<16>(code, conf, prelude_info.read_memory_16, return_from_run_code);
-    prelude_info.wrapped_read_memory_32 = EmitWrappedReadMemory<32>(code, conf, prelude_info.read_memory_32, return_from_run_code);
-    prelude_info.wrapped_read_memory_64 = EmitWrappedReadMemory<64>(code, conf, prelude_info.read_memory_64, return_from_run_code);
-    prelude_info.wrapped_write_memory_8 = EmitWrappedWriteMemory<8>(code, conf, prelude_info.write_memory_8, return_from_run_code);
-    prelude_info.wrapped_write_memory_16 = EmitWrappedWriteMemory<16>(code, conf, prelude_info.write_memory_16, return_from_run_code);
-    prelude_info.wrapped_write_memory_32 = EmitWrappedWriteMemory<32>(code, conf, prelude_info.write_memory_32, return_from_run_code);
-    prelude_info.wrapped_write_memory_64 = EmitWrappedWriteMemory<64>(code, conf, prelude_info.write_memory_64, return_from_run_code);
-    prelude_info.wrapped_exclusive_write_memory_8 = EmitWrappedExclusiveWriteMemory(code, conf, prelude_info.exclusive_write_memory_8, return_from_run_code);
-    prelude_info.wrapped_exclusive_write_memory_16 = EmitWrappedExclusiveWriteMemory(code, conf, prelude_info.exclusive_write_memory_16, return_from_run_code);
-    prelude_info.wrapped_exclusive_write_memory_32 = EmitWrappedExclusiveWriteMemory(code, conf, prelude_info.exclusive_write_memory_32, return_from_run_code);
-    prelude_info.wrapped_exclusive_write_memory_64 = EmitWrappedExclusiveWriteMemory(code, conf, prelude_info.exclusive_write_memory_64, return_from_run_code);
+void AddressSpace::EmitWrappedAccesses(oaknut::Label& return_from_run_code) {
+    const EmitConfig& conf = *emit_conf;
+
+    prelude_functions[LinkTarget::WrappedReadMemory8] = EmitWrappedReadMemory<8>(code, conf, prelude_functions[LinkTarget::ReadMemory8], return_from_run_code);
+    prelude_functions[LinkTarget::WrappedReadMemory16] = EmitWrappedReadMemory<16>(code, conf, prelude_functions[LinkTarget::ReadMemory16], return_from_run_code);
+    prelude_functions[LinkTarget::WrappedReadMemory32] = EmitWrappedReadMemory<32>(code, conf, prelude_functions[LinkTarget::ReadMemory32], return_from_run_code);
+    prelude_functions[LinkTarget::WrappedReadMemory64] = EmitWrappedReadMemory<64>(code, conf, prelude_functions[LinkTarget::ReadMemory64], return_from_run_code);
+    prelude_functions[LinkTarget::WrappedWriteMemory8] = EmitWrappedWriteMemory<8>(code, conf, prelude_functions[LinkTarget::WriteMemory8], return_from_run_code);
+    prelude_functions[LinkTarget::WrappedWriteMemory16] = EmitWrappedWriteMemory<16>(code, conf, prelude_functions[LinkTarget::WriteMemory16], return_from_run_code);
+    prelude_functions[LinkTarget::WrappedWriteMemory32] = EmitWrappedWriteMemory<32>(code, conf, prelude_functions[LinkTarget::WriteMemory32], return_from_run_code);
+    prelude_functions[LinkTarget::WrappedWriteMemory64] = EmitWrappedWriteMemory<64>(code, conf, prelude_functions[LinkTarget::WriteMemory64], return_from_run_code);
+    prelude_functions[LinkTarget::WrappedExclusiveWriteMemory8] = EmitWrappedExclusiveWriteMemory(code, conf, prelude_functions[LinkTarget::ExclusiveWriteMemory8], return_from_run_code);
+    prelude_functions[LinkTarget::WrappedExclusiveWriteMemory16] = EmitWrappedExclusiveWriteMemory(code, conf, prelude_functions[LinkTarget::ExclusiveWriteMemory16], return_from_run_code);
+    prelude_functions[LinkTarget::WrappedExclusiveWriteMemory32] = EmitWrappedExclusiveWriteMemory(code, conf, prelude_functions[LinkTarget::ExclusiveWriteMemory32], return_from_run_code);
+    prelude_functions[LinkTarget::WrappedExclusiveWriteMemory64] = EmitWrappedExclusiveWriteMemory(code, conf, prelude_functions[LinkTarget::ExclusiveWriteMemory64], return_from_run_code);
 }
 
 void* AddressSpace::EmitFastDispatch(bool enable_cycle_counting) {
@@ -223,12 +225,14 @@ void* AddressSpace::EmitFastDispatch(bool enable_cycle_counting) {
     code.BR(X3);
 
     code.l(miss);
-    code.B(prelude_info.return_to_dispatcher);
+    code.B(prelude_functions[LinkTarget::ReturnToDispatcher]);
     return target;
 }
 
-void* AddressSpace::EmitFindStackRange(const EmitConfig& conf) {
+void* AddressSpace::EmitFindStackRange() {
     using namespace oaknut::util;
+
+    const EmitConfig& conf = *emit_conf;
 
     constexpr size_t page_bits = 12;
     constexpr u64 page_size = u64(1) << page_bits;
@@ -323,163 +327,6 @@ void* AddressSpace::EmitFindStackRange(const EmitConfig& conf) {
 }
 
 void AddressSpace::Link(const EmittedBlockInfo& block_info) {
-    using namespace oaknut;
-    using namespace oaknut::util;
-
-    for (auto [ptr_offset, target] : block_info.relocations) {
-        CodeGenerator c{mem.ptr(), mem.ptr()};
-        c.set_xptr(reinterpret_cast<u32*>(block_info.entry_point + ptr_offset));
-
-        switch (target) {
-        case LinkTarget::ReturnToDispatcher:
-            c.B(prelude_info.return_to_dispatcher);
-            break;
-        case LinkTarget::FastDispatch:
-            c.B(prelude_info.fast_dispatch);
-            break;
-        case LinkTarget::FindStackRange:
-            c.BL(prelude_info.find_stack_range);
-            break;
-        case LinkTarget::ReturnFromRunCode:
-            c.B(prelude_info.return_from_run_code);
-            break;
-        case LinkTarget::ReadMemory8:
-            c.BL(prelude_info.read_memory_8);
-            break;
-        case LinkTarget::ReadMemory16:
-            c.BL(prelude_info.read_memory_16);
-            break;
-        case LinkTarget::ReadMemory32:
-            c.BL(prelude_info.read_memory_32);
-            break;
-        case LinkTarget::ReadMemory64:
-            c.BL(prelude_info.read_memory_64);
-            break;
-        case LinkTarget::ReadMemory128:
-            c.BL(prelude_info.read_memory_128);
-            break;
-        case LinkTarget::WrappedReadMemory8:
-            c.BL(prelude_info.wrapped_read_memory_8);
-            break;
-        case LinkTarget::WrappedReadMemory16:
-            c.BL(prelude_info.wrapped_read_memory_16);
-            break;
-        case LinkTarget::WrappedReadMemory32:
-            c.BL(prelude_info.wrapped_read_memory_32);
-            break;
-        case LinkTarget::WrappedReadMemory64:
-            c.BL(prelude_info.wrapped_read_memory_64);
-            break;
-        case LinkTarget::WrappedReadMemory128:
-            c.BL(prelude_info.wrapped_read_memory_128);
-            break;
-        case LinkTarget::ExclusiveReadMemory8:
-            c.BL(prelude_info.exclusive_read_memory_8);
-            break;
-        case LinkTarget::ExclusiveReadMemory16:
-            c.BL(prelude_info.exclusive_read_memory_16);
-            break;
-        case LinkTarget::ExclusiveReadMemory32:
-            c.BL(prelude_info.exclusive_read_memory_32);
-            break;
-        case LinkTarget::ExclusiveReadMemory64:
-            c.BL(prelude_info.exclusive_read_memory_64);
-            break;
-        case LinkTarget::ExclusiveReadMemory128:
-            c.BL(prelude_info.exclusive_read_memory_128);
-            break;
-        case LinkTarget::WriteMemory8:
-            c.BL(prelude_info.write_memory_8);
-            break;
-        case LinkTarget::WriteMemory16:
-            c.BL(prelude_info.write_memory_16);
-            break;
-        case LinkTarget::WriteMemory32:
-            c.BL(prelude_info.write_memory_32);
-            break;
-        case LinkTarget::WriteMemory64:
-            c.BL(prelude_info.write_memory_64);
-            break;
-        case LinkTarget::WriteMemory128:
-            c.BL(prelude_info.write_memory_128);
-            break;
-        case LinkTarget::WrappedWriteMemory8:
-            c.BL(prelude_info.wrapped_write_memory_8);
-            break;
-        case LinkTarget::WrappedWriteMemory16:
-            c.BL(prelude_info.wrapped_write_memory_16);
-            break;
-        case LinkTarget::WrappedWriteMemory32:
-            c.BL(prelude_info.wrapped_write_memory_32);
-            break;
-        case LinkTarget::WrappedWriteMemory64:
-            c.BL(prelude_info.wrapped_write_memory_64);
-            break;
-        case LinkTarget::WrappedWriteMemory128:
-            c.BL(prelude_info.wrapped_write_memory_128);
-            break;
-        case LinkTarget::ExclusiveWriteMemory8:
-            c.BL(prelude_info.exclusive_write_memory_8);
-            break;
-        case LinkTarget::ExclusiveWriteMemory16:
-            c.BL(prelude_info.exclusive_write_memory_16);
-            break;
-        case LinkTarget::ExclusiveWriteMemory32:
-            c.BL(prelude_info.exclusive_write_memory_32);
-            break;
-        case LinkTarget::ExclusiveWriteMemory64:
-            c.BL(prelude_info.exclusive_write_memory_64);
-            break;
-        case LinkTarget::ExclusiveWriteMemory128:
-            c.BL(prelude_info.exclusive_write_memory_128);
-            break;
-        case LinkTarget::WrappedExclusiveWriteMemory8:
-            c.BL(prelude_info.wrapped_exclusive_write_memory_8);
-            break;
-        case LinkTarget::WrappedExclusiveWriteMemory16:
-            c.BL(prelude_info.wrapped_exclusive_write_memory_16);
-            break;
-        case LinkTarget::WrappedExclusiveWriteMemory32:
-            c.BL(prelude_info.wrapped_exclusive_write_memory_32);
-            break;
-        case LinkTarget::WrappedExclusiveWriteMemory64:
-            c.BL(prelude_info.wrapped_exclusive_write_memory_64);
-            break;
-        case LinkTarget::WrappedExclusiveWriteMemory128:
-            c.BL(prelude_info.wrapped_exclusive_write_memory_128);
-            break;
-        case LinkTarget::CallSVC:
-            c.BL(prelude_info.call_svc);
-            break;
-        case LinkTarget::ExceptionRaised:
-            c.BL(prelude_info.exception_raised);
-            break;
-        case LinkTarget::InterpreterFallback:
-            c.BL(prelude_info.interpreter_fallback);
-            break;
-        case LinkTarget::InstructionSynchronizationBarrierRaised:
-            c.BL(prelude_info.isb_raised);
-            break;
-        case LinkTarget::InstructionCacheOperationRaised:
-            c.BL(prelude_info.ic_raised);
-            break;
-        case LinkTarget::DataCacheOperationRaised:
-            c.BL(prelude_info.dc_raised);
-            break;
-        case LinkTarget::GetCNTPCT:
-            c.BL(prelude_info.get_cntpct);
-            break;
-        case LinkTarget::AddTicks:
-            c.BL(prelude_info.add_ticks);
-            break;
-        case LinkTarget::GetTicksRemaining:
-            c.BL(prelude_info.get_ticks_remaining);
-            break;
-        default:
-            ASSERT_FALSE("Invalid relocation target");
-        }
-    }
-
     for (const BlockRelocation& relocation : block_info.block_relocations) {
         const CodePtr link = block_info.entry_point + relocation.code_offset;
         LinkBlock(link, relocation.type, Get(relocation.target));
@@ -509,7 +356,7 @@ void AddressSpace::LinkBlock(CodePtr link, BlockRelocationType type, CodePtr tar
         if (target_ptr) {
             c.ADRL(Xscratch1, (void*)target_ptr);
         } else {
-            c.ADRL(Xscratch1, prelude_info.return_to_dispatcher);
+            c.ADRL(Xscratch1, prelude_functions[LinkTarget::ReturnToDispatcher]);
         }
         break;
     default:
@@ -532,10 +379,21 @@ void AddressSpace::RelinkForDescriptor(IR::LocationDescriptor target_descriptor,
 }
 
 void AddressSpace::SynchronizeWrittenCode() {
-#if defined(__APPLE__) || defined(_WIN32)
+#if defined(_WIN32)
     for (const auto& [ptr, size] : written_code) {
         mem.invalidate(reinterpret_cast<u32*>(ptr), size);
     }
+#elif defined(__APPLE__)
+    // What sys_icache_invalidate does, but with the barriers only once
+    constexpr u64 line_size = 64;
+    asm volatile("dsb ish" : : : "memory");
+    for (const auto& [ptr, size] : written_code) {
+        const u64 end = mcl::bit_cast<u64>(ptr) + size;
+        for (u64 line = mcl::bit_cast<u64>(ptr) & ~(line_size - 1); line < end; line += line_size) {
+            asm volatile("ic ivau, %0" : : "r"(line) : "memory");
+        }
+    }
+    asm volatile("dsb ish\nisb" : : : "memory");
 #else
     // The smallest of all processors that this has run on, which may differ
     static size_t icache_line_size = 0x10000;

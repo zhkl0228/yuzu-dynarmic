@@ -200,7 +200,15 @@ enum class FprUse {
     Clean,    // from a vector register that has zeros above it
 };
 
-FprUse GetFprUse(const IR::Inst& inst, size_t arg, const EmitConfig& conf) {
+/// How an instruction reads those of its scalar arguments whose bit is set in the mask
+struct FprUses {
+    FprUse use;
+    unsigned args = ~0u;
+};
+
+constexpr unsigned third_arg = 1 << 2;
+
+FprUses GetFprUses(const IR::Inst& inst, const EmitConfig& conf) {
     switch (inst.GetOpcode()) {
     case IR::Opcode::FPAbs32:
     case IR::Opcode::FPAbs64:
@@ -262,39 +270,39 @@ FprUse GetFprUse(const IR::Inst& inst, size_t arg, const EmitConfig& conf) {
     case IR::Opcode::Pack2x64To1x128:
     case IR::Opcode::A32SetExtendedRegister32:
     case IR::Opcode::A32SetExtendedRegister64:
-        return FprUse::Wanted;
+        return {FprUse::Wanted};
     case IR::Opcode::VectorSetElement32:
     case IR::Opcode::VectorSetElement64:
-        return arg == 2 ? FprUse::Wanted : FprUse::None;
+        return {FprUse::Wanted, third_arg};
     case IR::Opcode::FPFixedU32ToSingle:
     case IR::Opcode::FPFixedS32ToSingle:
     case IR::Opcode::FPFixedU64ToDouble:
     case IR::Opcode::FPFixedS64ToDouble:
-        return FprUse::Either;
+        return {FprUse::Either};
     case IR::Opcode::A32WriteMemory32:
     case IR::Opcode::A32WriteMemory64:
     case IR::Opcode::A64WriteMemory32:
     case IR::Opcode::A64WriteMemory64:
-        return arg == 2 && conf.page_table_pointer ? FprUse::Either : FprUse::None;
+        return {conf.page_table_pointer ? FprUse::Either : FprUse::None, third_arg};
     case IR::Opcode::ZeroExtendLongToQuad:
-        return FprUse::Clean;
+        return {FprUse::Clean};
     case IR::Opcode::ConditionalSelect32:
     case IR::Opcode::ConditionalSelect64:
-        return inst.host_state.wants_fpr ? FprUse::Wanted : FprUse::None;
+        return {inst.host_state.wants_fpr ? FprUse::Wanted : FprUse::None};
     case IR::Opcode::Identity:
     case IR::Opcode::ZeroExtendWordToLong: {
         // It stays in the same register
         const auto& state = inst.host_state;
         if (state.fpr_uses != inst.UseCount()) {
-            return FprUse::None;
+            return {FprUse::None};
         }
         if (inst.GetOpcode() == IR::Opcode::ZeroExtendWordToLong || state.wants_clean_fpr) {
-            return state.wants_fpr ? FprUse::Clean : FprUse::None;
+            return {state.wants_fpr ? FprUse::Clean : FprUse::None};
         }
-        return state.wants_fpr ? FprUse::Wanted : FprUse::Either;
+        return {state.wants_fpr ? FprUse::Wanted : FprUse::Either};
     }
     default:
-        return FprUse::None;
+        return {FprUse::None};
     }
 }
 
@@ -302,13 +310,13 @@ FprUse GetFprUse(const IR::Inst& inst, size_t arg, const EmitConfig& conf) {
 void PlanFprUses(IR::Block& block, const EmitConfig& conf) {
     for (auto iter = block.rbegin(); iter != block.rend(); ++iter) {
         const IR::Inst& inst = *iter;
+        const auto [use, args] = GetFprUses(inst, conf);
+        if (use == FprUse::None) {
+            continue;
+        }
         for (size_t i = 0; i < inst.NumArgs(); i++) {
             const IR::Value arg = inst.GetArg(i);
-            if (arg.IsImmediate() || (arg.GetType() != IR::Type::U32 && arg.GetType() != IR::Type::U64)) {
-                continue;
-            }
-            const FprUse use = GetFprUse(inst, i, conf);
-            if (use == FprUse::None) {
+            if ((args & (1u << i)) == 0 || arg.IsImmediate() || (arg.GetType() != IR::Type::U32 && arg.GetType() != IR::Type::U64)) {
                 continue;
             }
             auto& state = arg.GetInst()->host_state;
@@ -552,9 +560,20 @@ void EmitLoadStateFlags(oaknut::CodeGenerator& code, EmitContext& ctx) {
     ctx.reg_alloc.SetHasStateFlags(true);
 }
 
-void EmitRelocation(oaknut::CodeGenerator& code, EmitContext& ctx, LinkTarget link_target) {
-    ctx.ebi.relocations.emplace_back(Relocation{code.xptr<CodePtr>() - ctx.ebi.entry_point, link_target});
-    code.NOP();
+void EmitPreludeCall(oaknut::CodeGenerator& code, EmitContext& ctx, LinkTarget link_target) {
+    const void* function = ctx.conf.prelude_functions[link_target];
+    ASSERT(function);
+
+    switch (link_target) {
+    case LinkTarget::ReturnToDispatcher:
+    case LinkTarget::FastDispatch:
+    case LinkTarget::ReturnFromRunCode:
+        code.B(function);
+        break;
+    default:
+        code.BL(function);
+        break;
+    }
 }
 
 void EmitBlockLinkRelocation(oaknut::CodeGenerator& code, EmitContext& ctx, const IR::LocationDescriptor& descriptor, BlockRelocationType type) {

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <boost/container/small_vector.hpp>
+#include <boost/container/static_vector.hpp>
 #include <mcl/assert.hpp>
 #include <mcl/stdint.hpp>
 #include <mcl/type_traits/is_instance_of_template.hpp>
@@ -323,7 +324,7 @@ private:
     void SpillGpr(int index);
     void SpillFpr(int index);
     void LoadSpill(const HostLocInfo& info, oaknut::QReg reg, int index);
-    int FindFreeSpill() const;
+    int FindFreeSpill();
 
     void LoadCopyInto(const IR::Value& value, oaknut::XReg reg);
     void LoadCopyInto(const IR::Value& value, oaknut::QReg reg);
@@ -344,7 +345,7 @@ private:
     std::array<HostLocInfo, 32> fprs;
     HostLocInfo flags;
     bool has_state_flags = false;
-    std::array<HostLocInfo, SpillCount> spills;
+    boost::container::static_vector<HostLocInfo, SpillCount> spills;  // up to the last one that has been used
 
     // One of these is made for each block: seeding it from std::random_device opened and read /dev/urandom each time
     mutable std::minstd_rand rand_gen;

@@ -81,13 +81,13 @@ protected:
     size_t GetRemainingSize();
     CodePtr Emit(IR::Block ir_block);
     /// The wrapped functions of the prelude for up to 64 bits, which need the others for the same accesses
-    void EmitWrappedAccesses(const EmitConfig& conf, oaknut::Label& return_from_run_code);
+    void EmitWrappedAccesses(oaknut::Label& return_from_run_code);
     /// Goes on with the block at the location in X0, which is the one of the state. Needs the two returns of the prelude.
     void* EmitFastDispatch(bool enable_cycle_counting);
 
     /// Fills the registers of the range of the stack for the address of the guest in Xscratch0, and compares its offset from the start,
     /// which goes to Xscratch0, with the limit. Changes nothing else but Xscratch1, Xscratch2 and NZCV.
-    void* EmitFindStackRange(const EmitConfig& conf);
+    void* EmitFindStackRange();
 
     void Link(const EmittedBlockInfo& block_info);
     void LinkBlock(CodePtr link, BlockRelocationType type, CodePtr target_ptr);
@@ -163,58 +163,11 @@ protected:
         using RunCodeFuncType = HaltReason (*)(CodePtr entry_point, void* jit_state, volatile u32* halt_reason);
         RunCodeFuncType run_code;
         RunCodeFuncType step_code;
-        void* return_to_dispatcher;
-        void* fast_dispatch;
-        void* find_stack_range;
-        void* return_from_run_code;
-
-        void* read_memory_8;
-        void* read_memory_16;
-        void* read_memory_32;
-        void* read_memory_64;
-        void* read_memory_128;
-        void* wrapped_read_memory_8;
-        void* wrapped_read_memory_16;
-        void* wrapped_read_memory_32;
-        void* wrapped_read_memory_64;
-        void* wrapped_read_memory_128;
-        void* exclusive_read_memory_8;
-        void* exclusive_read_memory_16;
-        void* exclusive_read_memory_32;
-        void* exclusive_read_memory_64;
-        void* exclusive_read_memory_128;
-        void* write_memory_8;
-        void* write_memory_16;
-        void* write_memory_32;
-        void* write_memory_64;
-        void* write_memory_128;
-        void* wrapped_write_memory_8;
-        void* wrapped_write_memory_16;
-        void* wrapped_write_memory_32;
-        void* wrapped_write_memory_64;
-        void* wrapped_write_memory_128;
-        void* exclusive_write_memory_8;
-        void* exclusive_write_memory_16;
-        void* exclusive_write_memory_32;
-        void* exclusive_write_memory_64;
-        void* exclusive_write_memory_128;
-        void* wrapped_exclusive_write_memory_8;
-        void* wrapped_exclusive_write_memory_16;
-        void* wrapped_exclusive_write_memory_32;
-        void* wrapped_exclusive_write_memory_64;
-        void* wrapped_exclusive_write_memory_128;
-
-        void* call_svc;
-        void* exception_raised;
-        void* interpreter_fallback;
-        void* dc_raised;
-        void* ic_raised;
-        void* isb_raised;
-
-        void* get_cntpct;
-        void* add_ticks;
-        void* get_ticks_remaining;
     } prelude_info;
+    PreludeFunctions prelude_functions;
+
+    /// For the code of the blocks. EmitPrelude sets it.
+    std::optional<const EmitConfig> emit_conf;
 };
 
 }  // namespace Dynarmic::Backend::Arm64

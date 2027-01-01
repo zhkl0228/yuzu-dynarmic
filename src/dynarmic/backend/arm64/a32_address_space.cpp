@@ -145,35 +145,36 @@ void A32AddressSpace::InvalidateCacheRanges(const boost::icl::interval_set<u32>&
 void A32AddressSpace::EmitPrelude() {
     using namespace oaknut::util;
 
+    emit_conf.emplace(GetEmitConfig());
+
     UnprotectCodeMemory();
 
-    prelude_info.read_memory_8 = EmitCallTrampoline<&A32::UserCallbacks::MemoryRead8>(code, conf.callbacks);
-    prelude_info.read_memory_16 = EmitCallTrampoline<&A32::UserCallbacks::MemoryRead16>(code, conf.callbacks);
-    prelude_info.read_memory_32 = EmitCallTrampoline<&A32::UserCallbacks::MemoryRead32>(code, conf.callbacks);
-    prelude_info.read_memory_64 = EmitCallTrampoline<&A32::UserCallbacks::MemoryRead64>(code, conf.callbacks);
-    prelude_info.exclusive_read_memory_8 = EmitExclusiveReadCallTrampoline<&A32::UserCallbacks::MemoryRead8, u8>(code, conf);
-    prelude_info.exclusive_read_memory_16 = EmitExclusiveReadCallTrampoline<&A32::UserCallbacks::MemoryRead16, u16>(code, conf);
-    prelude_info.exclusive_read_memory_32 = EmitExclusiveReadCallTrampoline<&A32::UserCallbacks::MemoryRead32, u32>(code, conf);
-    prelude_info.exclusive_read_memory_64 = EmitExclusiveReadCallTrampoline<&A32::UserCallbacks::MemoryRead64, u64>(code, conf);
-    prelude_info.write_memory_8 = EmitCallTrampoline<&A32::UserCallbacks::MemoryWrite8>(code, conf.callbacks);
-    prelude_info.write_memory_16 = EmitCallTrampoline<&A32::UserCallbacks::MemoryWrite16>(code, conf.callbacks);
-    prelude_info.write_memory_32 = EmitCallTrampoline<&A32::UserCallbacks::MemoryWrite32>(code, conf.callbacks);
-    prelude_info.write_memory_64 = EmitCallTrampoline<&A32::UserCallbacks::MemoryWrite64>(code, conf.callbacks);
-    prelude_info.exclusive_write_memory_8 = EmitExclusiveWriteCallTrampoline<&A32::UserCallbacks::MemoryWriteExclusive8, u8>(code, conf);
-    prelude_info.exclusive_write_memory_16 = EmitExclusiveWriteCallTrampoline<&A32::UserCallbacks::MemoryWriteExclusive16, u16>(code, conf);
-    prelude_info.exclusive_write_memory_32 = EmitExclusiveWriteCallTrampoline<&A32::UserCallbacks::MemoryWriteExclusive32, u32>(code, conf);
-    prelude_info.exclusive_write_memory_64 = EmitExclusiveWriteCallTrampoline<&A32::UserCallbacks::MemoryWriteExclusive64, u64>(code, conf);
-    prelude_info.call_svc = EmitCallTrampoline<&A32::UserCallbacks::CallSVC>(code, conf.callbacks);
-    prelude_info.exception_raised = EmitCallTrampoline<&A32::UserCallbacks::ExceptionRaised>(code, conf.callbacks);
-    prelude_info.interpreter_fallback = EmitCallTrampoline<&A32::UserCallbacks::InterpreterFallback>(code, conf.callbacks);
-    prelude_info.isb_raised = EmitCallTrampoline<&A32::UserCallbacks::InstructionSynchronizationBarrierRaised>(code, conf.callbacks);
-    prelude_info.add_ticks = EmitCallTrampoline<&A32::UserCallbacks::AddTicks>(code, conf.callbacks);
-    prelude_info.get_ticks_remaining = EmitCallTrampoline<&A32::UserCallbacks::GetTicksRemaining>(code, conf.callbacks);
+    prelude_functions[LinkTarget::ReadMemory8] = EmitCallTrampoline<&A32::UserCallbacks::MemoryRead8>(code, conf.callbacks);
+    prelude_functions[LinkTarget::ReadMemory16] = EmitCallTrampoline<&A32::UserCallbacks::MemoryRead16>(code, conf.callbacks);
+    prelude_functions[LinkTarget::ReadMemory32] = EmitCallTrampoline<&A32::UserCallbacks::MemoryRead32>(code, conf.callbacks);
+    prelude_functions[LinkTarget::ReadMemory64] = EmitCallTrampoline<&A32::UserCallbacks::MemoryRead64>(code, conf.callbacks);
+    prelude_functions[LinkTarget::ExclusiveReadMemory8] = EmitExclusiveReadCallTrampoline<&A32::UserCallbacks::MemoryRead8, u8>(code, conf);
+    prelude_functions[LinkTarget::ExclusiveReadMemory16] = EmitExclusiveReadCallTrampoline<&A32::UserCallbacks::MemoryRead16, u16>(code, conf);
+    prelude_functions[LinkTarget::ExclusiveReadMemory32] = EmitExclusiveReadCallTrampoline<&A32::UserCallbacks::MemoryRead32, u32>(code, conf);
+    prelude_functions[LinkTarget::ExclusiveReadMemory64] = EmitExclusiveReadCallTrampoline<&A32::UserCallbacks::MemoryRead64, u64>(code, conf);
+    prelude_functions[LinkTarget::WriteMemory8] = EmitCallTrampoline<&A32::UserCallbacks::MemoryWrite8>(code, conf.callbacks);
+    prelude_functions[LinkTarget::WriteMemory16] = EmitCallTrampoline<&A32::UserCallbacks::MemoryWrite16>(code, conf.callbacks);
+    prelude_functions[LinkTarget::WriteMemory32] = EmitCallTrampoline<&A32::UserCallbacks::MemoryWrite32>(code, conf.callbacks);
+    prelude_functions[LinkTarget::WriteMemory64] = EmitCallTrampoline<&A32::UserCallbacks::MemoryWrite64>(code, conf.callbacks);
+    prelude_functions[LinkTarget::ExclusiveWriteMemory8] = EmitExclusiveWriteCallTrampoline<&A32::UserCallbacks::MemoryWriteExclusive8, u8>(code, conf);
+    prelude_functions[LinkTarget::ExclusiveWriteMemory16] = EmitExclusiveWriteCallTrampoline<&A32::UserCallbacks::MemoryWriteExclusive16, u16>(code, conf);
+    prelude_functions[LinkTarget::ExclusiveWriteMemory32] = EmitExclusiveWriteCallTrampoline<&A32::UserCallbacks::MemoryWriteExclusive32, u32>(code, conf);
+    prelude_functions[LinkTarget::ExclusiveWriteMemory64] = EmitExclusiveWriteCallTrampoline<&A32::UserCallbacks::MemoryWriteExclusive64, u64>(code, conf);
+    prelude_functions[LinkTarget::CallSVC] = EmitCallTrampoline<&A32::UserCallbacks::CallSVC>(code, conf.callbacks);
+    prelude_functions[LinkTarget::ExceptionRaised] = EmitCallTrampoline<&A32::UserCallbacks::ExceptionRaised>(code, conf.callbacks);
+    prelude_functions[LinkTarget::InterpreterFallback] = EmitCallTrampoline<&A32::UserCallbacks::InterpreterFallback>(code, conf.callbacks);
+    prelude_functions[LinkTarget::InstructionSynchronizationBarrierRaised] = EmitCallTrampoline<&A32::UserCallbacks::InstructionSynchronizationBarrierRaised>(code, conf.callbacks);
+    prelude_functions[LinkTarget::AddTicks] = EmitCallTrampoline<&A32::UserCallbacks::AddTicks>(code, conf.callbacks);
+    prelude_functions[LinkTarget::GetTicksRemaining] = EmitCallTrampoline<&A32::UserCallbacks::GetTicksRemaining>(code, conf.callbacks);
 
     oaknut::Label return_from_run_code, l_return_to_dispatcher;
 
-    const EmitConfig emit_conf = GetEmitConfig();
-    EmitWrappedAccesses(emit_conf, return_from_run_code);
+    EmitWrappedAccesses(return_from_run_code);
 
     prelude_info.run_code = code.xptr<PreludeInfo::RunCodeFuncType>();
     {
@@ -202,7 +203,7 @@ void A32AddressSpace::EmitPrelude() {
         }
 
         if (conf.enable_cycle_counting) {
-            code.BL(prelude_info.get_ticks_remaining);
+            code.BL(prelude_functions[LinkTarget::GetTicksRemaining]);
             code.MOV(Xticks, X0);
             code.STR(Xticks, SP, offsetof(StackLayout, cycles_to_run));
         }
@@ -269,7 +270,7 @@ void A32AddressSpace::EmitPrelude() {
         code.BR(X19);
     }
 
-    prelude_info.return_to_dispatcher = code.xptr<void*>();
+    prelude_functions[LinkTarget::ReturnToDispatcher] = code.xptr<void*>();
     {
         oaknut::Label l_this, l_addr;
 
@@ -301,12 +302,12 @@ void A32AddressSpace::EmitPrelude() {
         code.dx(mcl::bit_cast<u64>(Common::FptrCast(fn)));
     }
 
-    prelude_info.fast_dispatch = EmitFastDispatch(conf.enable_cycle_counting);
+    prelude_functions[LinkTarget::FastDispatch] = EmitFastDispatch(conf.enable_cycle_counting);
     if (conf.page_table) {
-        prelude_info.find_stack_range = EmitFindStackRange(emit_conf);
+        prelude_functions[LinkTarget::FindStackRange] = EmitFindStackRange();
     }
 
-    prelude_info.return_from_run_code = code.xptr<void*>();
+    prelude_functions[LinkTarget::ReturnFromRunCode] = code.xptr<void*>();
     {
         code.l(return_from_run_code);
 
@@ -315,7 +316,7 @@ void A32AddressSpace::EmitPrelude() {
         if (conf.enable_cycle_counting) {
             code.LDR(X1, SP, offsetof(StackLayout, cycles_to_run));
             code.SUB(X1, X1, Xticks);
-            code.BL(prelude_info.add_ticks);
+            code.BL(prelude_functions[LinkTarget::AddTicks]);
         }
 
         code.LDR(Wscratch0, SP, offsetof(StackLayout, save_host_fpcr));
@@ -333,7 +334,7 @@ void A32AddressSpace::EmitPrelude() {
 
     code.align(8);
     code.l(l_return_to_dispatcher);
-    code.dx(mcl::bit_cast<u64>(prelude_info.return_to_dispatcher));
+    code.dx(mcl::bit_cast<u64>(prelude_functions[LinkTarget::ReturnToDispatcher]));
 
     prelude_info.end_of_prelude = code.offset();
 
@@ -346,6 +347,8 @@ EmitConfig A32AddressSpace::GetEmitConfig() {
     // A monitor of one processor needs no lock, and has nobody else to tell of a write
     const bool has_monitor = conf.global_monitor && GetExclusiveMonitorProcessorCount(conf.global_monitor) == 1;
     return EmitConfig{
+        .prelude_functions = prelude_functions,
+
         .optimizations = conf.unsafe_optimizations ? conf.optimizations : conf.optimizations & all_safe_optimizations,
 
         .hook_isb = conf.hook_isb,

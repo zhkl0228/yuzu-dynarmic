@@ -547,10 +547,14 @@ void RegAlloc::LoadSpill(const HostLocInfo& info, oaknut::QReg reg, int index) {
     }
 }
 
-int RegAlloc::FindFreeSpill() const {
+int RegAlloc::FindFreeSpill() {
     const auto iter = std::find_if(spills.begin(), spills.end(), [](const HostLocInfo& info) { return !info.HasValues(); });
-    ASSERT_MSG(iter != spills.end(), "All spill locations are full");
-    return static_cast<int>(iter - spills.begin());
+    const int index = static_cast<int>(iter - spills.begin());
+    if (iter == spills.end()) {
+        ASSERT_MSG(spills.size() < spills.capacity(), "All spill locations are full");
+        spills.emplace_back();
+    }
+    return index;
 }
 
 void RegAlloc::LoadCopyInto(const IR::Value& value, oaknut::XReg reg) {
