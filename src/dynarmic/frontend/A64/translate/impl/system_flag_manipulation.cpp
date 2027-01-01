@@ -7,6 +7,30 @@
 
 namespace Dynarmic::A64 {
 
+/// N and Z are those of the low bits, and V tells whether a signed number of these bits has the one above them
+static bool SetFlagsOfLowBits(TranslatorVisitor& v, size_t bits, Reg Rn) {
+    const IR::U32 operand = v.ir.LeastSignificantWord(v.ir.GetX(Rn));
+    const auto to_bit = [&](size_t from, u8 to) {
+        return v.ir.And(v.ir.LogicalShiftLeft(operand, v.ir.Imm8(static_cast<u8>(to - from))), v.ir.Imm32(1U << to));
+    };
+    const IR::U32 n = to_bit(bits - 1, 31);
+    const IR::U32 low = v.ir.And(operand, v.ir.Imm32((1U << bits) - 1));
+    const IR::U32 is_zero = v.ir.LogicalShiftRight(IR::U32{v.ir.CountLeadingZeros(low)}, v.ir.Imm8(5));
+    const IR::U32 z = v.ir.LogicalShiftLeft(is_zero, v.ir.Imm8(30));
+    const IR::U32 c = v.ir.And(v.ir.GetNZCVRaw(), v.ir.Imm32(1U << 29));
+    const IR::U32 o = v.ir.Eor(to_bit(bits, 28), to_bit(bits - 1, 28));
+    v.ir.SetNZCVRaw(v.ir.Or(v.ir.Or(n, z), v.ir.Or(c, o)));
+    return true;
+}
+
+bool TranslatorVisitor::SETF8(Reg Rn) {
+    return SetFlagsOfLowBits(*this, 8, Rn);
+}
+
+bool TranslatorVisitor::SETF16(Reg Rn) {
+    return SetFlagsOfLowBits(*this, 16, Rn);
+}
+
 bool TranslatorVisitor::CFINV() {
     const IR::U32 nzcv = ir.GetNZCVRaw();
     const IR::U32 result = ir.Eor(nzcv, ir.Imm32(0x20000000));

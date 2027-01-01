@@ -5,9 +5,13 @@
 
 #pragma once
 
+#include <array>
+
 #include <mcl/stdint.hpp>
 
 namespace Dynarmic::Common::Crypto::SM4 {
+
+extern const std::array<u8, 256> substitution_box;
 
 u8 AccessSubstitutionBox(u8 index);
 

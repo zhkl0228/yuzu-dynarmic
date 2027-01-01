@@ -136,6 +136,17 @@ bool FloatRoundToIntegral(TranslatorVisitor& v, bool Q, bool sz, Vec Vn, Vec Vd,
     return true;
 }
 
+bool FloatRoundToIntegralOfSize(TranslatorVisitor& v, bool Q, bool sz, Vec Vn, Vec Vd, FP::RoundingMode rounding_mode, size_t intsize) {
+    if (sz && !Q) {
+        return v.ReservedValue();
+    }
+
+    const size_t datasize = Q ? 128 : 64;
+    const size_t esize = sz ? 64 : 32;
+    v.V_first(datasize, Vd, v.ir.FPVectorRoundIntOfSize(esize, v.V_repeated(datasize, Vn), rounding_mode, intsize));
+    return true;
+}
+
 bool SaturatedNarrow(TranslatorVisitor& v, bool Q, Imm<2> size, Vec Vn, Vec Vd, IR::U128 (IR::IREmitter::*fn)(size_t, const IR::U128&)) {
     if (size == 0b11) {
         return v.ReservedValue();
@@ -463,6 +474,22 @@ bool TranslatorVisitor::FRINTX_2(bool Q, bool sz, Vec Vn, Vec Vd) {
 
 bool TranslatorVisitor::FRINTI_2(bool Q, bool sz, Vec Vn, Vec Vd) {
     return FloatRoundToIntegral(*this, Q, sz, Vn, Vd, ir.current_location->FPCR().RMode(), false);
+}
+
+bool TranslatorVisitor::FRINT32X_1(bool Q, bool sz, Vec Vn, Vec Vd) {
+    return FloatRoundToIntegralOfSize(*this, Q, sz, Vn, Vd, ir.current_location->FPCR().RMode(), 32);
+}
+
+bool TranslatorVisitor::FRINT32Z_1(bool Q, bool sz, Vec Vn, Vec Vd) {
+    return FloatRoundToIntegralOfSize(*this, Q, sz, Vn, Vd, FP::RoundingMode::TowardsZero, 32);
+}
+
+bool TranslatorVisitor::FRINT64X_1(bool Q, bool sz, Vec Vn, Vec Vd) {
+    return FloatRoundToIntegralOfSize(*this, Q, sz, Vn, Vd, ir.current_location->FPCR().RMode(), 64);
+}
+
+bool TranslatorVisitor::FRINT64Z_1(bool Q, bool sz, Vec Vn, Vec Vd) {
+    return FloatRoundToIntegralOfSize(*this, Q, sz, Vn, Vd, FP::RoundingMode::TowardsZero, 64);
 }
 
 bool TranslatorVisitor::FRECPE_4(bool Q, bool sz, Vec Vn, Vec Vd) {

@@ -93,4 +93,23 @@ template u64 FPRoundInt<u16>(u16 op, FPCR fpcr, RoundingMode rounding, bool exac
 template u64 FPRoundInt<u32>(u32 op, FPCR fpcr, RoundingMode rounding, bool exact, FPSR& fpsr);
 template u64 FPRoundInt<u64>(u64 op, FPCR fpcr, RoundingMode rounding, bool exact, FPSR& fpsr);
 
+template<typename FPT>
+FPT FPRoundIntOfSize(FPT op, FPCR fpcr, RoundingMode rounding, size_t intsize, FPSR& fpsr) {
+    const FPT limit = static_cast<FPT>(static_cast<FPT>(FPInfo<FPT>::exponent_bias + intsize - 1) << FPInfo<FPT>::explicit_mantissa_width);
+    const FPT lowest = FPInfo<FPT>::Zero(true) | limit;
+
+    FPSR rounded_fpsr = fpsr;
+    const FPT rounded = static_cast<FPT>(FPRoundInt<FPT>(op, fpcr, rounding, true, rounded_fpsr));
+    const FPT magnitude = rounded & ~FPInfo<FPT>::sign_mask;
+    if (magnitude >= limit && rounded != lowest) {  // An infinity and a NaN as well
+        FPProcessException(FPExc::InvalidOp, fpcr, fpsr);
+        return lowest;
+    }
+    fpsr = rounded_fpsr;
+    return rounded;
+}
+
+template u32 FPRoundIntOfSize<u32>(u32 op, FPCR fpcr, RoundingMode rounding, size_t intsize, FPSR& fpsr);
+template u64 FPRoundIntOfSize<u64>(u64 op, FPCR fpcr, RoundingMode rounding, size_t intsize, FPSR& fpsr);
+
 }  // namespace Dynarmic::FP

@@ -395,6 +395,7 @@ public:
     U128 FPVectorRecipEstimate(size_t esize, const U128& a, bool fpcr_controlled = true);
     U128 FPVectorRecipStepFused(size_t esize, const U128& a, const U128& b, bool fpcr_controlled = true);
     U128 FPVectorRoundInt(size_t esize, const U128& operand, FP::RoundingMode rounding, bool exact, bool fpcr_controlled = true);
+    U128 FPVectorRoundIntOfSize(size_t esize, const U128& operand, FP::RoundingMode rounding, size_t intsize, bool fpcr_controlled = true);
     U128 FPVectorRSqrtEstimate(size_t esize, const U128& a, bool fpcr_controlled = true);
     U128 FPVectorRSqrtStepFused(size_t esize, const U128& a, const U128& b, bool fpcr_controlled = true);
     U128 FPVectorSqrt(size_t esize, const U128& a, bool fpcr_controlled = true);

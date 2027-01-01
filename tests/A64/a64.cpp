@@ -2209,3 +2209,117 @@ TEST_CASE("A64: Scalar saturating arithmetic", "[a64]") {
     CHECK(jit.GetVector(9) == Vector{0x7FFF'8000, 0});
     CHECK(jit.GetRegister(9) == 0);
 }
+
+TEST_CASE("A64: FRINT32Z, FRINT32X, FRINT64Z, FRINT64X", "[a64]") {
+    A64TestEnv env;
+    A64::Jit jit{A64::UserConfig{&env}};
+
+    env.code_mem.emplace_back(0x4e21e802);  // FRINT32Z V2.4S, V0.4S
+    env.code_mem.emplace_back(0xd53b4422);  // MRS X2, FPSR
+    env.code_mem.emplace_back(0xd51b443f);  // MSR FPSR, XZR
+    env.code_mem.emplace_back(0x6e21f803);  // FRINT64X V3.4S, V0.4S
+    env.code_mem.emplace_back(0xd53b4423);  // MRS X3, FPSR
+    env.code_mem.emplace_back(0xd51b443f);  // MSR FPSR, XZR
+    env.code_mem.emplace_back(0x4e61f824);  // FRINT64Z V4.2D, V1.2D
+    env.code_mem.emplace_back(0xd53b4424);  // MRS X4, FPSR
+    env.code_mem.emplace_back(0xd51b443f);  // MSR FPSR, XZR
+    env.code_mem.emplace_back(0x1e68c205);  // FRINT32X D5, D16
+    env.code_mem.emplace_back(0xd53b4425);  // MRS X5, FPSR
+    env.code_mem.emplace_back(0xd51b443f);  // MSR FPSR, XZR
+    env.code_mem.emplace_back(0x1e684206);  // FRINT32Z D6, D16
+    env.code_mem.emplace_back(0xd53b4426);  // MRS X6, FPSR
+    env.code_mem.emplace_back(0xd51b443f);  // MSR FPSR, XZR
+    env.code_mem.emplace_back(0x1e29c227);  // FRINT64X S7, S17
+    env.code_mem.emplace_back(0xd53b4427);  // MRS X7, FPSR
+    env.code_mem.emplace_back(0xd51b443f);  // MSR FPSR, XZR
+    env.code_mem.emplace_back(0xd51b4401);  // MSR FPCR, X1
+    env.code_mem.emplace_back(0x2e21ea48);  // FRINT32X V8.2S, V18.2S
+    env.code_mem.emplace_back(0xd53b4428);  // MRS X8, FPSR
+    env.code_mem.emplace_back(0x14000000);  // B .
+
+    jit.SetRegister(1, 1 << 22);  // Towards plus infinity
+    jit.SetVector(0, Vector{0xCF00'0000'4F00'0000, 0x7FC0'0000'BF00'0000});
+    jit.SetVector(1, Vector{0xC3E0'0000'0000'0001, 0x43DF'FFFF'FFFF'FFFF});
+    jit.SetVector(16, Vector{0x41DF'FFFF'FFE0'0000, 0xFFFF'FFFF'FFFF'FFFF});
+    jit.SetVector(17, Vector{0xFFFF'FFFF'8000'0001, 0xFFFF'FFFF'FFFF'FFFF});
+    jit.SetVector(18, Vector{0x3FA0'0000'C020'0000, 0x7FC0'0000'BF00'0000});
+    jit.SetPC(0);
+
+    env.ticks_left = env.code_mem.size();
+    jit.Run();
+
+    const u64 ioc = 1 << 0;
+    const u64 ixc = 1 << 4;
+    CHECK(jit.GetVector(2) == Vector{0xCF00'0000'CF00'0000, 0xCF00'0000'8000'0000});
+    CHECK(jit.GetRegister(2) == (ioc | ixc));
+    CHECK(jit.GetVector(3) == Vector{0xCF00'0000'4F00'0000, 0xDF00'0000'8000'0000});
+    CHECK(jit.GetRegister(3) == (ioc | ixc));
+    CHECK(jit.GetVector(4) == Vector{0xC3E0'0000'0000'0000, 0x43DF'FFFF'FFFF'FFFF});
+    CHECK(jit.GetRegister(4) == ioc);
+    CHECK(jit.GetVector(5) == Vector{0xC1E0'0000'0000'0000, 0});
+    CHECK(jit.GetRegister(5) == ioc);
+    CHECK(jit.GetVector(6) == Vector{0x41DF'FFFF'FFC0'0000, 0});
+    CHECK(jit.GetRegister(6) == ixc);
+    CHECK(jit.GetVector(7) == Vector{0x8000'0000, 0});
+    CHECK(jit.GetRegister(7) == ixc);
+    CHECK(jit.GetVector(8) == Vector{0x4000'0000'C000'0000, 0});
+    CHECK(jit.GetRegister(8) == ixc);
+}
+
+TEST_CASE("A64: SM4E, SM4EKEY", "[a64]") {
+    A64TestEnv env;
+    A64::Jit jit{A64::UserConfig{&env}};
+
+    env.code_mem.emplace_back(0xce64c821);  // SM4EKEY V1.4S, V1.4S, V4.4S
+    env.code_mem.emplace_back(0xce65c822);  // SM4EKEY V2.4S, V1.4S, V5.4S
+    env.code_mem.emplace_back(0xcec08420);  // SM4E V0.4S, V1.4S
+    env.code_mem.emplace_back(0xcec08440);  // SM4E V0.4S, V2.4S
+    env.code_mem.emplace_back(0x14000000);  // B .
+
+    // The example of GB/T 32907, after 8 of its 32 rounds
+    jit.SetVector(0, Vector{0x89AB'CDEF'0123'4567, 0x7654'3210'FEDC'BA98});
+    jit.SetVector(1, Vector{0xDF01'FEBF'A292'FFA1, 0xC424'10CC'99A1'2B0F});
+    jit.SetVector(4, Vector{0x1C23'2A31'0007'0E15, 0x545B'6269'383F'464D});
+    jit.SetVector(5, Vector{0x8C93'9AA1'7077'7E85, 0xC4CB'D2D9'A8AF'B6BD});
+    jit.SetPC(0);
+
+    env.ticks_left = env.code_mem.size();
+    jit.Run();
+
+    CHECK(jit.GetVector(0) == Vector{0x3322'0757'F87C'5BD5, 0x7A96'F2EB'77F4'C297});
+}
+
+TEST_CASE("A64: SETF8, SETF16", "[a64]") {
+    A64TestEnv env;
+    A64::Jit jit{A64::UserConfig{&env}};
+
+    env.code_mem.emplace_back(0x3a00080d);  // SETF8 W0
+    env.code_mem.emplace_back(0xd53b420a);  // MRS X10, NZCV
+    env.code_mem.emplace_back(0x3a00480d);  // SETF16 W0
+    env.code_mem.emplace_back(0xd53b420b);  // MRS X11, NZCV
+    env.code_mem.emplace_back(0x3a00082d);  // SETF8 W1
+    env.code_mem.emplace_back(0xd53b420c);  // MRS X12, NZCV
+    env.code_mem.emplace_back(0x3a00482d);  // SETF16 W1
+    env.code_mem.emplace_back(0xd53b420d);  // MRS X13, NZCV
+    env.code_mem.emplace_back(0x3a00084d);  // SETF8 W2
+    env.code_mem.emplace_back(0xd53b420e);  // MRS X14, NZCV
+    env.code_mem.emplace_back(0x3a00484d);  // SETF16 W2
+    env.code_mem.emplace_back(0xd53b420f);  // MRS X15, NZCV
+    env.code_mem.emplace_back(0x14000000);  // B .
+
+    jit.SetPstate(0xF000'0000);
+    jit.SetRegister(0, 0xFFFF'FF00);
+    jit.SetRegister(1, 0x8080);
+    jit.SetRegister(2, 0xFFFF'FFFF'0001'0100);
+    jit.SetPC(0);
+
+    env.ticks_left = env.code_mem.size();
+    jit.Run();
+
+    CHECK(jit.GetRegister(10) == 0x7000'0000);
+    CHECK(jit.GetRegister(11) == 0xA000'0000);
+    CHECK(jit.GetRegister(12) == 0xB000'0000);
+    CHECK(jit.GetRegister(13) == 0xB000'0000);
+    CHECK(jit.GetRegister(14) == 0x7000'0000);
+    CHECK(jit.GetRegister(15) == 0x3000'0000);
+}

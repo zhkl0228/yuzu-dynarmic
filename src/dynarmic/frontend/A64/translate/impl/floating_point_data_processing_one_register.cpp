@@ -199,4 +199,29 @@ bool TranslatorVisitor::FRINTI_float(Imm<2> type, Vec Vn, Vec Vd) {
     return FloatingPointRoundToIntegral(*this, type, Vn, Vd, ir.current_location->FPCR().RMode(), false);
 }
 
+static bool FloatingPointRoundToIntegralOfSize(TranslatorVisitor& v, Imm<2> type, Vec Vn, Vec Vd, FP::RoundingMode rounding_mode, size_t intsize) {
+    const auto datasize = FPGetDataSize(type);
+    if (!datasize || *datasize == 16) {
+        return v.UnallocatedEncoding();
+    }
+    v.V_first(*datasize, Vd, v.ir.FPVectorRoundIntOfSize(*datasize, v.V_repeated(*datasize, Vn), rounding_mode, intsize));
+    return true;
+}
+
+bool TranslatorVisitor::FRINT32X_float(Imm<2> type, Vec Vn, Vec Vd) {
+    return FloatingPointRoundToIntegralOfSize(*this, type, Vn, Vd, ir.current_location->FPCR().RMode(), 32);
+}
+
+bool TranslatorVisitor::FRINT64X_float(Imm<2> type, Vec Vn, Vec Vd) {
+    return FloatingPointRoundToIntegralOfSize(*this, type, Vn, Vd, ir.current_location->FPCR().RMode(), 64);
+}
+
+bool TranslatorVisitor::FRINT32Z_float(Imm<2> type, Vec Vn, Vec Vd) {
+    return FloatingPointRoundToIntegralOfSize(*this, type, Vn, Vd, FP::RoundingMode::TowardsZero, 32);
+}
+
+bool TranslatorVisitor::FRINT64Z_float(Imm<2> type, Vec Vn, Vec Vd) {
+    return FloatingPointRoundToIntegralOfSize(*this, type, Vn, Vd, FP::RoundingMode::TowardsZero, 64);
+}
+
 }  // namespace Dynarmic::A64

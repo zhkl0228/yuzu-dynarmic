@@ -1793,6 +1793,46 @@ void EmitX64::EmitFPVectorRoundInt64(EmitContext& ctx, IR::Inst* inst) {
 }
 
 template<size_t fsize>
+static void EmitFPVectorRoundIntOfSize(BlockOfCode& code, EmitContext& ctx, IR::Inst* inst) {
+    const auto rounding = static_cast<FP::RoundingMode>(inst->GetArg(1).GetU8());
+    const size_t intsize = inst->GetArg(2).GetU8();
+
+    using rounding_list = mp::list<
+        mp::lift_value<FP::RoundingMode::ToNearest_TieEven>,
+        mp::lift_value<FP::RoundingMode::TowardsPlusInfinity>,
+        mp::lift_value<FP::RoundingMode::TowardsMinusInfinity>,
+        mp::lift_value<FP::RoundingMode::TowardsZero>>;
+    using intsize_list = mp::list<mp::lift_value<size_t(32)>, mp::lift_value<size_t(64)>>;
+
+    static const auto lut = Common::GenerateLookupTableFromList(
+        []<typename I>(I) {
+            using FPT = mcl::unsigned_integer_of_size<fsize>;  // WORKAROUND: For issue 678 on MSVC
+            return std::pair{
+                mp::lower_to_tuple_v<I>,
+                Common::FptrCast(
+                    [](VectorArray<FPT>& output, const VectorArray<FPT>& input, FP::FPCR fpcr, FP::FPSR& fpsr) {
+                        constexpr FP::RoundingMode rounding_mode = mp::get<0, I>::value;
+                        constexpr size_t intsize = mp::get<1, I>::value;
+
+                        for (size_t i = 0; i < output.size(); ++i) {
+                            output[i] = FP::FPRoundIntOfSize<FPT>(input[i], fpcr, rounding_mode, intsize, fpsr);
+                        }
+                    })};
+        },
+        mp::cartesian_product<rounding_list, intsize_list>{});
+
+    EmitTwoOpFallback<3>(code, ctx, inst, lut.at(std::make_tuple(rounding, intsize)));
+}
+
+void EmitX64::EmitFPVectorRoundIntOfSize32(EmitContext& ctx, IR::Inst* inst) {
+    EmitFPVectorRoundIntOfSize<32>(code, ctx, inst);
+}
+
+void EmitX64::EmitFPVectorRoundIntOfSize64(EmitContext& ctx, IR::Inst* inst) {
+    EmitFPVectorRoundIntOfSize<64>(code, ctx, inst);
+}
+
+template<size_t fsize>
 static void EmitRSqrtEstimate(BlockOfCode& code, EmitContext& ctx, IR::Inst* inst) {
     using FPT = mcl::unsigned_integer_of_size<fsize>;
 

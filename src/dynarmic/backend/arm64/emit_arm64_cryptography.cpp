@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: 0BSD
  */
 
+#include <mcl/bit_cast.hpp>
 #include <oaknut/oaknut.hpp>
 
 #include "dynarmic/backend/arm64/a32_jitstate.h"
@@ -14,6 +15,7 @@
 #include "dynarmic/backend/arm64/reg_alloc.h"
 #include "dynarmic/common/crypto/aes.h"
 #include "dynarmic/common/crypto/pac.h"
+#include "dynarmic/common/crypto/sm4.h"
 #include "dynarmic/ir/basic_block.h"
 #include "dynarmic/ir/microinstruction.h"
 #include "dynarmic/ir/opcodes.h"
@@ -123,10 +125,14 @@ void EmitIR<IR::Opcode::AESMixColumns>(oaknut::CodeGenerator& code, EmitContext&
 
 template<>
 void EmitIR<IR::Opcode::SM4AccessSubstitutionBox>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    (void)code;
-    (void)ctx;
-    (void)inst;
-    UNIMPLEMENTED();
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Wresult = ctx.reg_alloc.WriteW(inst);
+    auto Windex = ctx.reg_alloc.ReadW(args[0]);
+    RegAlloc::Realize(Wresult, Windex);
+
+    code.MOV(Xscratch0, mcl::bit_cast<u64>(Common::Crypto::SM4::substitution_box.data()));
+    code.AND(Wscratch1, Windex, 0xff);
+    code.LDRB(Wresult, Xscratch0, Xscratch1);
 }
 
 template<>

@@ -16,4 +16,8 @@ enum class RoundingMode;
 template<typename FPT>
 u64 FPRoundInt(FPT op, FPCR fpcr, RoundingMode rounding, bool exact, FPSR& fpsr);
 
+/// Gives the lowest signed integer of intsize bits for what does not fit into one.
+template<typename FPT>
+FPT FPRoundIntOfSize(FPT op, FPCR fpcr, RoundingMode rounding, size_t intsize, FPSR& fpsr);
+
 }  // namespace Dynarmic::FP
